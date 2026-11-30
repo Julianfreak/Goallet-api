@@ -19,7 +19,8 @@ El sistema aísla completamente la lógica del negocio de los frameworks web, me
 
 ## 🚀 Características Técnicas, Seguridad y Observabilidad
 
-- **Lenguaje:** Go 1.23+
+- **Lenguaje:** Go 1.27+
+- **Recolector de basura:** Green Tea GC, habilitado por defecto en Go 1.27; no requiere `GOEXPERIMENT`.
 - **Framework Web:** Gin Gonic v1.10+
 - **Seguridad:** Autenticación y autorización basada en **JSON Web Tokens (JWT)** con firmados HMAC-SHA256 (`github.com/golang-jwt/jwt/v5`).
 - **Base de Datos:** PostgreSQL 16+ con driver de alto rendimiento `pgx/v5`.

@@ -1,5 +1,5 @@
 # ETAPA 1: Compilación (Builder)
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 # Instalar ca-certificates para dependencias HTTPS durante la descarga
 RUN apk add --no-cache ca-certificates git
