@@ -6,30 +6,22 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	_ "goallet-api/docs"
 
 	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/feature/rds/auth"
-	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	swaggerFiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
-	"golang.org/x/time/rate"
 
 	"goallet-api/internal/adapters/handlers"
 	"goallet-api/internal/adapters/handlers/middleware"
 	"goallet-api/internal/adapters/messaging"
 	"goallet-api/internal/adapters/storage"
 	"goallet-api/internal/core/services"
+	"goallet-api/internal/database"
 )
 
 // @title           Goallet API - Motor Transaccional de Billetera Digital
@@ -80,18 +72,6 @@ func main() {
 	dbSSLMode := getEnv("DB_SSLMODE", "require")
 	awsRegion := getEnv("AWS_REGION", "us-east-2")
 
-	dsn := fmt.Sprintf(
-		"postgres://%s@%s:%s/%s?sslmode=%s",
-		dbUser, dbHost, dbPort, dbName, dbSSLMode,
-	)
-
-	// Parsear la configuración base de pgxpool
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		slog.Error("Error al parsear la configuración de pgxpool", "error", err)
-		os.Exit(1)
-	}
-
 	// Cargar configuración de AWS para inyectar autenticación IAM dinámica
 	awsCfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(awsRegion))
 	if err != nil {
@@ -99,41 +79,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	endpoint := fmt.Sprintf("%s:%s", dbHost, dbPort)
-
-	// BeforeConnect intercepta cada intento de conexión y configura el token IAM en el ConnConfig
-	cfg.BeforeConnect = func(ctx context.Context, cc *pgx.ConnConfig) error {
-		token, tokenErr := auth.BuildAuthToken(ctx, endpoint, awsRegion, dbUser, awsCfg.Credentials)
-		if tokenErr != nil {
-			slog.Error("Fallo al generar token IAM de RDS", "error", tokenErr)
-			return fmt.Errorf("fallo al generar token IAM de RDS: %w", tokenErr)
-		}
-
-		parsedURL, parseErr := url.Parse("https://" + token)
-		var xAmzCred, xAmzDate string
-		if parseErr == nil {
-			q := parsedURL.Query()
-			xAmzCred = q.Get("X-Amz-Credential")
-			xAmzDate = q.Get("X-Amz-Date")
-		}
-
-		slog.Info("Debug token IAM",
-			"endpoint_quoted", fmt.Sprintf("%q", endpoint),
-			"user_quoted", fmt.Sprintf("%q", dbUser),
-			"region_quoted", fmt.Sprintf("%q", awsRegion),
-			"token_len", len(token),
-			"has_security_token", strings.Contains(token, "X-Amz-Security-Token="),
-			"x_amz_credential", xAmzCred,
-			"x_amz_date", xAmzDate,
-			"cc_user_quoted", fmt.Sprintf("%q", cc.User),
-			"cc_host_quoted", fmt.Sprintf("%q", cc.Host),
-		)
-
-		cc.Password = token
-		return nil
-	}
-
-	dbPool, err := pgxpool.NewWithConfig(ctx, cfg)
+	dbPool, err := database.NewPool(ctx, database.Config{
+		Host:    dbHost,
+		Port:    dbPort,
+		User:    dbUser,
+		DBName:  dbName,
+		SSLMode: dbSSLMode,
+		Region:  awsRegion,
+		Creds:   awsCfg.Credentials,
+	})
 	if err != nil {
 		slog.Error("Error crítico al crear el pool de conexiones a PostgreSQL", "error", err)
 		os.Exit(1)
@@ -174,7 +128,7 @@ func main() {
 	auditService := services.NewAuditService(auditRepo, eventPublisher)
 	auditService.IniciarWorkerReproceso(5 * time.Minute) // Se ejecuta cada 5 minutos para reprocesar eventos fallidos
 
-	// 4. Instanciamos ambos adaptadores de salida (Persistencia PostgreSQL)
+	// 4. Instanciamos los adaptadores de salida (Persistencia PostgreSQL)
 	cuentaRepo := storage.NewPostgresCuentaStorage(dbPool)
 	transaccionRepo := storage.NewPostgresTransaccionStorage(dbPool)
 	movimientoRepo := storage.NewMovimientoRepositoryPostgres(dbPool)
@@ -182,54 +136,12 @@ func main() {
 	// Inyectamos ambos repositorios en el Servicio (Núcleo)
 	billeteraService := services.NewBilleteraService(cuentaRepo, transaccionRepo, movimientoRepo, eventPublisher, auditRepo)
 
-	// 5. Inyectamos el servicio en el Adaptador de entrada (Handler HTTP)
-	billeteraHandler := handlers.NewBilleteraHandler(billeteraService)
-	authHandler := handlers.NewAuthHandler()
-	healthHandler := handlers.NewHealthHandler(dbPool)
-
-	// 6. Inicializamos Gin sin el logger por defecto (usaremos slog en formato JSON)
-	router := gin.New()
-	router.Use(gin.Recovery())         // Captura panics de forma segura
-	router.Use(jsonLoggerMiddleware()) // Middleware de registro estructurado JSON
-
-	// --- RUTA INTERACTIVA SWAGGER UI ---
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-
-	// --- RUTA PÚBLICA DE HEALTH CHECK (para ALB de AWS ECS Fargate) ---
-	// Debe estar fuera del middleware de autenticación JWT y del rate limiter.
-	router.GET("/health", healthHandler.HealthCheck)
-
-	// 7. Mapeamos las rutas de la API REST
-	v1 := router.Group("/api/v1")
-	// Aplicar Rate Limiter global a todas las rutas de la API (ej. 10 req/s, ráfaga de 20)
-	limiter := middleware.NewIPRateLimiter(rate.Limit(10), 20)
-	v1.Use(middleware.RateLimitMiddleware(limiter))
-	{
-		// --- RUTA PÚBLICA DE AUTENTICACIÓN ---
-		v1.POST("/auth/token", authHandler.GenerarToken)
-		// Middleware de Idempotencia para operaciones financieras
-		idempotency := middleware.IdempotencyMiddleware(dbPool)
-
-		// --- RUTAS PROTEGIDAS CON JWT ---
-		protegidas := v1.Group("/cuentas")
-		protegidas.Use(middleware.AuthMiddleware()) // Middleware que valida el token Bearer
-		{
-			// CRUD de Cuentas
-			protegidas.POST("", billeteraHandler.CrearCuenta)          // Create
-			protegidas.GET("", billeteraHandler.ListarCuentas)         // Read (todas)
-			protegidas.GET("/:id", billeteraHandler.ConsultarCuenta)   // Read (por ID)
-			protegidas.PUT("/:id", billeteraHandler.ActualizarTitular) // Update (solo titular)
-			protegidas.DELETE("/:id", billeteraHandler.EliminarCuenta) // Delete (solo si saldo == 0)
-
-			// Operaciones Transaccionales
-			protegidas.POST("/:id/depositar", idempotency, billeteraHandler.Depositar)
-			protegidas.POST("/:id/retirar", idempotency, billeteraHandler.Retirar)
-			protegidas.POST("/:id/transferir", idempotency, billeteraHandler.Transferir)
-
-			// Historial / Auditoría (Ledger)
-			protegidas.GET("/:id/movimientos", billeteraHandler.ConsultarMovimientos)
-		}
-	}
+	// 5. El adaptador HTTP configura rutas y recibe los middleware requeridos.
+	router := handlers.NewRouter(
+		billeteraService,
+		dbPool,
+		middleware.IdempotencyMiddleware(dbPool),
+	)
 
 	// 8. Configuración del Servidor HTTP con soporte para Graceful Shutdown
 	srv := &http.Server{
@@ -277,41 +189,4 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
-}
-
-// jsonLoggerMiddleware intercepta cada HTTP request de Gin y emite un log JSON con slog.
-func jsonLoggerMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		start := time.Now()
-		path := c.Request.URL.Path
-		raw := c.Request.URL.RawQuery
-
-		c.Next()
-
-		if raw != "" {
-			path = path + "?" + raw
-		}
-
-		latency := time.Since(start)
-		status := c.Writer.Status()
-
-		// Declaramos el slice como []any para que sea compatible con slog
-		attrs := []any{
-			slog.Int("status", status),
-			slog.String("method", c.Request.Method),
-			slog.String("path", path),
-			slog.String("ip", c.ClientIP()),
-			slog.Duration("latency", latency),
-		}
-
-		if len(c.Errors) > 0 {
-			// Agregamos el error al slice []any antes de enviarlo a slog
-			attrs = append(attrs, slog.String("errors", c.Errors.String()))
-			slog.Error("Petición HTTP fallida", attrs...)
-		} else if status >= 400 {
-			slog.Warn("Petición HTTP procesada con error cliente/servidor", attrs...)
-		} else {
-			slog.Info("Petición HTTP procesada", attrs...)
-		}
-	}
 }

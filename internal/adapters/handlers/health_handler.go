@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // HealthResponse es la estructura de respuesta del endpoint de comprobación de estado.
@@ -17,17 +16,19 @@ type HealthResponse struct {
 	Database  string `json:"database,omitempty" example:"connected"`
 }
 
+type HealthChecker interface {
+	Ping(context.Context) error
+}
+
 // HealthHandler maneja las peticiones de comprobación de estado del servicio.
-// Recibe el pool de conexiones a PostgreSQL por inyección de dependencias
-// para verificar la disponibilidad de la base de datos (readiness probe).
 type HealthHandler struct {
-	dbPool *pgxpool.Pool
+	healthChecker HealthChecker
 }
 
 // NewHealthHandler crea una nueva instancia del handler de health check.
-// Si dbPool es nil, el endpoint solo reporta liveness (sin verificar la BD).
-func NewHealthHandler(dbPool *pgxpool.Pool) *HealthHandler {
-	return &HealthHandler{dbPool: dbPool}
+// Si healthChecker es nil, el endpoint solo reporta liveness (sin verificar la BD).
+func NewHealthHandler(healthChecker HealthChecker) *HealthHandler {
+	return &HealthHandler{healthChecker: healthChecker}
 }
 
 // HealthCheck godoc
@@ -46,11 +47,11 @@ func (h *HealthHandler) HealthCheck(c *gin.Context) {
 	}
 
 	// Si hay pool de BD, verificar conectividad (readiness probe)
-	if h.dbPool != nil {
+	if h.healthChecker != nil {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		defer cancel()
 
-		if err := h.dbPool.Ping(ctx); err != nil {
+		if err := h.healthChecker.Ping(ctx); err != nil {
 			response.Status = "DOWN"
 			response.Database = "disconnected"
 			c.JSON(http.StatusServiceUnavailable, response)

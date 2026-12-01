@@ -1,6 +1,7 @@
 package handlers_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+type healthCheckerFunc func(context.Context) error
+
+func (f healthCheckerFunc) Ping(ctx context.Context) error {
+	return f(ctx)
+}
 
 // TestHealthCheck_LivenessSinBD verifica el liveness probe básico
 // cuando no se inyecta el pool de base de datos (dbPool = nil).
@@ -58,6 +65,63 @@ func TestHealthCheck_LivenessSinBD(t *testing.T) {
 	// Validar Content-Type
 	if ct := w.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Errorf("esperado Content-Type \"application/json; charset=utf-8\", obtenido %q", ct)
+	}
+}
+
+func TestHealthCheck_Readiness(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name           string
+		pingErr        error
+		expectedStatus int
+		expectedDB     string
+		expectedHealth string
+	}{
+		{
+			name:           "database connected",
+			expectedStatus: http.StatusOK,
+			expectedDB:     "connected",
+			expectedHealth: "UP",
+		},
+		{
+			name:           "database disconnected",
+			pingErr:        context.DeadlineExceeded,
+			expectedStatus: http.StatusServiceUnavailable,
+			expectedDB:     "disconnected",
+			expectedHealth: "DOWN",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			healthHandler := handlers.NewHealthHandler(healthCheckerFunc(func(context.Context) error {
+				return tt.pingErr
+			}))
+
+			r := gin.New()
+			r.GET("/health", healthHandler.HealthCheck)
+
+			req := httptest.NewRequest(http.MethodGet, "/health", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != tt.expectedStatus {
+				t.Fatalf("esperado status %d, obtenido %d", tt.expectedStatus, w.Code)
+			}
+
+			var response handlers.HealthResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+				t.Fatalf("error al deserializar respuesta: %v", err)
+			}
+
+			if response.Status != tt.expectedHealth {
+				t.Errorf("esperado status %q, obtenido %q", tt.expectedHealth, response.Status)
+			}
+			if response.Database != tt.expectedDB {
+				t.Errorf("esperado database %q, obtenido %q", tt.expectedDB, response.Database)
+			}
+		})
 	}
 }
 

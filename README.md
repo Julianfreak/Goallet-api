@@ -15,12 +15,18 @@ El sistema aísla completamente la lógica del negocio de los frameworks web, me
 - **internal/adapters/storage:** Adaptadores de persistencia relacional con **PostgreSQL (`pgxpool`)**, incorporando control de concurrencia transaccional mediante bloqueos exclusivos.
 - **cmd/api:** Punto de arranque e inicialización (Composition Root), servidor de métricas secundario y gestión del ciclo de vida de la conexión a base de datos.
 
+### Mejoras de diseño SOLID
+
+- El punto de entrada reutiliza `internal/database.NewPool` para encapsular la creación del pool PostgreSQL y la autenticación IAM de RDS.
+- El adaptador HTTP centraliza el registro de rutas y middleware en `handlers.NewRouter`; las dependencias de servicio, readiness e idempotencia se inyectan desde el arranque.
+- El handler de health check depende de la interfaz pequeña `HealthChecker` (`Ping(context.Context) error`) en lugar de depender directamente de `pgxpool`, facilitando pruebas y reduciendo el acoplamiento a la infraestructura.
+
 ---
 
 ## 🚀 Características Técnicas, Seguridad y Observabilidad
 
 - **Lenguaje:** Go 1.27+
-- **Recolector de basura:** Green Tea GC, habilitado por defecto en Go 1.27; no requiere `GOEXPERIMENT`.
+- **Recolector de basura:** Green Tea GC, habilitado por defecto desde Go 1.26 y activo en Go 1.27; no requiere configuración adicional ni `GOEXPERIMENT`.
 - **Framework Web:** Gin Gonic v1.10+
 - **Seguridad:** Autenticación y autorización basada en **JSON Web Tokens (JWT)** con firmados HMAC-SHA256 (`github.com/golang-jwt/jwt/v5`).
 - **Base de Datos:** PostgreSQL 16+ con driver de alto rendimiento `pgx/v5`.
