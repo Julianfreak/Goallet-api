@@ -148,11 +148,14 @@ swag init -g cmd/api/main.go --parseInternal
 La API soporta el flujo OAuth 2.0 de autorización con Google. Configura estas variables antes de iniciar el servicio:
 
 ```env
+JWT_SECRET=una-clave-secreta-de-al-menos-32-caracteres
 GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=tu-client-secret
 GOOGLE_REDIRECT_URL=http://localhost:8090/api/v1/auth/google/callback
 GOOGLE_COOKIE_SECURE=false
 ```
+
+`JWT_SECRET` es obligatorio y debe tener al menos 32 caracteres. No uses el valor de ejemplo en producción.
 
 El `GOOGLE_REDIRECT_URL` debe coincidir exactamente con una URI autorizada en la consola de Google. Para HTTPS, usa `GOOGLE_COOKIE_SECURE=true`.
 

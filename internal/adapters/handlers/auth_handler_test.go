@@ -129,6 +129,40 @@ func TestGoogleCallbackRejectsInvalidState(t *testing.T) {
 	}
 }
 
+func TestGoogleAuthConfigValidate(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  GoogleAuthConfig
+		wantErr bool
+	}{
+		{name: "disabled", config: GoogleAuthConfig{}},
+		{
+			name: "complete",
+			config: GoogleAuthConfig{
+				ClientID:     "client-id",
+				ClientSecret: "client-secret",
+				RedirectURL:  "http://localhost/callback",
+			},
+		},
+		{
+			name: "partial",
+			config: GoogleAuthConfig{
+				ClientID: "client-id",
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.config.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func extractToken(t *testing.T, body string) string {
 	t.Helper()
 	var response struct {

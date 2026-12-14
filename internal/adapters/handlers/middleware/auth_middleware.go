@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -8,8 +9,17 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// En un entorno de producción, esto debe leerse estrictamente desde una variable de entorno (.env)
+// El arranque de producción reemplaza este valor mediante ConfigureJWTSecret.
 var JwtSecret = []byte("goallet_super_secret_jwt_key_2026")
+
+func ConfigureJWTSecret(secret string) error {
+	if len(secret) < 32 {
+		return errors.New("JWT_SECRET debe tener al menos 32 caracteres")
+	}
+
+	JwtSecret = []byte(secret)
+	return nil
+}
 
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {

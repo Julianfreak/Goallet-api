@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"time"
 
@@ -24,6 +25,17 @@ type GoogleAuthConfig struct {
 	ClientSecret string
 	RedirectURL  string
 	CookieSecure bool
+}
+
+func (c GoogleAuthConfig) Validate() error {
+	configured := c.ClientID != "" || c.ClientSecret != "" || c.RedirectURL != ""
+	if !configured {
+		return nil
+	}
+	if c.ClientID == "" || c.ClientSecret == "" || c.RedirectURL == "" {
+		return errors.New("GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET y GOOGLE_REDIRECT_URL deben configurarse juntos")
+	}
+	return nil
 }
 
 type AuthHandler struct {

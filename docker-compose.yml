@@ -19,6 +19,7 @@ services:
       - DB_NAME=goallet_db
       - DB_SSLMODE=disable
       - RABBITMQ_URL=${RABBITMQ_URL:-amqp://guest:guest@rabbitmq:5672/}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET debe estar configurado}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - GOOGLE_REDIRECT_URL=${GOOGLE_REDIRECT_URL:-http://localhost:8090/api/v1/auth/google/callback}

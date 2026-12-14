@@ -137,11 +137,20 @@ func main() {
 	billeteraService := services.NewBilleteraService(cuentaRepo, transaccionRepo, movimientoRepo, eventPublisher, auditRepo)
 
 	// 5. El adaptador HTTP configura rutas y recibe los middleware requeridos.
+	if err := middleware.ConfigureJWTSecret(getEnv("JWT_SECRET", "")); err != nil {
+		slog.Error("Configuración JWT inválida", "error", err)
+		os.Exit(1)
+	}
+
 	googleAuthConfig := handlers.GoogleAuthConfig{
 		ClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
 		ClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
 		RedirectURL:  getEnv("GOOGLE_REDIRECT_URL", ""),
 		CookieSecure: getEnv("GOOGLE_COOKIE_SECURE", "false") == "true",
+	}
+	if err := googleAuthConfig.Validate(); err != nil {
+		slog.Error("Configuración de autenticación con Google inválida", "error", err)
+		os.Exit(1)
 	}
 
 	router := handlers.NewRouter(
