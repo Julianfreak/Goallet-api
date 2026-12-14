@@ -150,6 +150,88 @@ paths:
       summary: Consultar historial de transacciones (Ledger)
       tags:
       - Movimientos
+  /auth/google/callback:
+    get:
+      description: Valida el código OAuth 2.0 y emite el JWT interno de Goallet.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Token generado exitosamente
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Solicitud OAuth inválida
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Identidad de Google inválida
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Google no respondió correctamente
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Completar autenticación con Google
+      tags:
+      - Autenticación
+  /auth/google/login:
+    get:
+      description: Redirige al usuario al consentimiento OAuth 2.0 de Google.
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: Found
+        "500":
+          description: Error interno
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Autenticación no configurada
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Iniciar autenticación con Google
+      tags:
+      - Autenticación
+  /auth/token:
+    post:
+      consumes:
+      - application/json
+      description: Emite un token JWT con firmado HMAC-SHA256 válido por 24 horas
+        para consumir los endpoints protegidos.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Token generado exitosamente
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Error interno al firmar el token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Generar token JWT de acceso
+      tags:
+      - Autenticación
   /cuentas:
     get:
       description: Obtiene el listado completo de cuentas registradas en el sistema

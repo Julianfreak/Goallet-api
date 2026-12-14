@@ -137,10 +137,18 @@ func main() {
 	billeteraService := services.NewBilleteraService(cuentaRepo, transaccionRepo, movimientoRepo, eventPublisher, auditRepo)
 
 	// 5. El adaptador HTTP configura rutas y recibe los middleware requeridos.
+	googleAuthConfig := handlers.GoogleAuthConfig{
+		ClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
+		ClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
+		RedirectURL:  getEnv("GOOGLE_REDIRECT_URL", ""),
+		CookieSecure: getEnv("GOOGLE_COOKIE_SECURE", "false") == "true",
+	}
+
 	router := handlers.NewRouter(
 		billeteraService,
 		dbPool,
 		middleware.IdempotencyMiddleware(dbPool),
+		googleAuthConfig,
 	)
 
 	// 8. Configuración del Servidor HTTP con soporte para Graceful Shutdown

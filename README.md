@@ -139,7 +139,29 @@ La API dispone de especificación OpenAPI 3.0 accesible desde la interfaz de Swa
 ### Regenerar la documentación
 Si modificas DTOs, comentarios u operaciones en los handlers, regenera los artefactos OpenAPI ejecutando:
 
-swag init -g cmd/api/main.go --parseDependency --parseInternal
+swag init -g cmd/api/main.go --parseInternal
+
+---
+
+## Autenticación con Google
+
+La API soporta el flujo OAuth 2.0 de autorización con Google. Configura estas variables antes de iniciar el servicio:
+
+```env
+GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=tu-client-secret
+GOOGLE_REDIRECT_URL=http://localhost:8090/api/v1/auth/google/callback
+GOOGLE_COOKIE_SECURE=false
+```
+
+El `GOOGLE_REDIRECT_URL` debe coincidir exactamente con una URI autorizada en la consola de Google. Para HTTPS, usa `GOOGLE_COOKIE_SECURE=true`.
+
+1. Abre `GET /api/v1/auth/google/login` para iniciar el flujo.
+2. Google redirige a `GET /api/v1/auth/google/callback`.
+3. El callback valida el `id_token` y devuelve el JWT interno de Goallet.
+4. Envía ese JWT como `Authorization: Bearer <token>` en los endpoints protegidos.
+
+El endpoint `POST /api/v1/auth/token` se mantiene disponible para compatibilidad, pero no representa una autenticación con Google.
 
 ---
 

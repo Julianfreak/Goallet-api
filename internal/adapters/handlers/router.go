@@ -13,7 +13,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idempotency gin.HandlerFunc) *gin.Engine {
+func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idempotency gin.HandlerFunc, authConfigs ...GoogleAuthConfig) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(jsonLoggerMiddleware())
@@ -24,13 +24,15 @@ func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idem
 	router.GET("/health", healthHandler.HealthCheck)
 
 	billeteraHandler := NewBilleteraHandler(service)
-	authHandler := NewAuthHandler()
+	authHandler := NewAuthHandler(authConfigs...)
 
 	v1 := router.Group("/api/v1")
 	limiter := middleware.NewIPRateLimiter(rate.Limit(10), 20)
 	v1.Use(middleware.RateLimitMiddleware(limiter))
 	{
 		v1.POST("/auth/token", authHandler.GenerarToken)
+		v1.GET("/auth/google/login", authHandler.GoogleLogin)
+		v1.GET("/auth/google/callback", authHandler.GoogleCallback)
 
 		protegidas := v1.Group("/cuentas")
 		protegidas.Use(middleware.AuthMiddleware())

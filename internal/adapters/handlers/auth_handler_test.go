@@ -1,0 +1,144 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+
+	"goallet-api/internal/adapters/handlers/middleware"
+
+	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/oauth2"
+	"google.golang.org/api/idtoken"
+)
+
+func TestGoogleLoginRedirectsWithStateCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAuthHandler(GoogleAuthConfig{
+		ClientID:     "google-client",
+		ClientSecret: "google-secret",
+		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
+	})
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(http.MethodGet, "/api/v1/auth/google/login", nil)
+
+	handler.GoogleLogin(context)
+
+	if response.Code != http.StatusFound {
+		t.Fatalf("esperado status %d, obtenido %d", http.StatusFound, response.Code)
+	}
+
+	location, err := url.Parse(response.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("URL de redirección inválida: %v", err)
+	}
+	if location.Host != "accounts.google.com" {
+		t.Fatalf("redirección inesperada: %s", location.String())
+	}
+	if location.Query().Get("state") == "" {
+		t.Fatal("se esperaba un parámetro state")
+	}
+
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != googleOAuthStateCookie {
+		t.Fatalf("cookie OAuth inesperada: %#v", cookies)
+	}
+	if cookies[0].Value != location.Query().Get("state") {
+		t.Fatal("la cookie state no coincide con el parámetro state")
+	}
+}
+
+func TestGoogleCallbackIssuesInternalJWT(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAuthHandler(GoogleAuthConfig{
+		ClientID:     "google-client",
+		ClientSecret: "google-secret",
+		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
+	})
+	handler.exchangeCode = func(context.Context, string) (*oauth2.Token, error) {
+		return (&oauth2.Token{}).WithExtra(map[string]any{"id_token": "google-id-token"}), nil
+	}
+	handler.validateToken = func(context.Context, string, string) (*idtoken.Payload, error) {
+		return &idtoken.Payload{
+			Subject: "google-subject",
+			Claims: map[string]any{
+				"email":          "user@example.com",
+				"email_verified": true,
+				"name":           "Example User",
+			},
+		}, nil
+	}
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/auth/google/callback?state=expected-state&code=authorization-code",
+		nil,
+	)
+	context.Request.Header.Set("Cookie", googleOAuthStateCookie+"=expected-state")
+
+	handler.GoogleCallback(context)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("esperado status %d, obtenido %d: %s", http.StatusOK, response.Code, response.Body.String())
+	}
+	tokenString := extractToken(t, response.Body.String())
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
+		return middleware.JwtSecret, nil
+	})
+	if err != nil || !token.Valid {
+		t.Fatalf("JWT interno inválido: %v", err)
+	}
+	claims := token.Claims.(jwt.MapClaims)
+	if claims["sub"] != "google-subject" {
+		t.Fatalf("subject inesperado: %v", claims["sub"])
+	}
+	if claims["email"] != "user@example.com" {
+		t.Fatalf("email inesperado: %v", claims["email"])
+	}
+}
+
+func TestGoogleCallbackRejectsInvalidState(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAuthHandler(GoogleAuthConfig{
+		ClientID:     "google-client",
+		ClientSecret: "google-secret",
+		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
+	})
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/auth/google/callback?state=wrong-state&code=authorization-code",
+		nil,
+	)
+	context.Request.Header.Set("Cookie", googleOAuthStateCookie+"=expected-state")
+
+	handler.GoogleCallback(context)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("esperado status %d, obtenido %d", http.StatusBadRequest, response.Code)
+	}
+}
+
+func extractToken(t *testing.T, body string) string {
+	t.Helper()
+	var response struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &response); err != nil {
+		t.Fatalf("respuesta JSON inválida: %v", err)
+	}
+	if response.Token == "" {
+		t.Fatalf("token no encontrado en: %s", body)
+	}
+	return response.Token
+}
