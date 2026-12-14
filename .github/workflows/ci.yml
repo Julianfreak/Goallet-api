@@ -43,6 +43,8 @@ jobs:
     name: Build Docker Stack & Verify
     needs: test
     runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: "ci-only-jwt-secret-at-least-32-characters"
 
     steps:
       - name: Checkout Code
