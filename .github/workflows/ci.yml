@@ -61,10 +61,8 @@ jobs:
         env:
           GF_ADMIN_PASSWORD: ${{ secrets.GF_ADMIN_PASSWORD }}
           GF_ALLOW_SIGN_UP: "false"
-          COMPOSE_BAKE: "false"
-          DOCKER_BUILDKIT: "1"
         run: |
-          docker compose up -d --build
+          COMPOSE_BAKE=0 DOCKER_BUILDKIT=1 docker compose up -d --build
 
       - name: Verify Container Status
         run: |
