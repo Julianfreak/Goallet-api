@@ -53,6 +53,56 @@ func TestGoogleLoginRedirectsWithStateCookie(t *testing.T) {
 	if cookies[0].Value != location.Query().Get("state") {
 		t.Fatal("la cookie state no coincide con el parámetro state")
 	}
+	if cookies[0].Secure {
+		t.Fatal("la cookie OAuth no debe ser Secure cuando se usa HTTP local")
+	}
+}
+
+func TestGenerarTokenWithCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAuthHandler(GoogleAuthConfig{
+		Username: "admin",
+		Password: "secret",
+	})
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/auth/token",
+		strings.NewReader(`{"usuario":"admin","password":"secret"}`),
+	)
+	context.Request.Header.Set("Content-Type", "application/json")
+
+	handler.GenerarToken(context)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("esperado status %d, obtenido %d: %s", http.StatusOK, response.Code, response.Body.String())
+	}
+	extractToken(t, response.Body.String())
+}
+
+func TestGenerarTokenRejectsInvalidCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAuthHandler(GoogleAuthConfig{
+		Username: "admin",
+		Password: "secret",
+	})
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/auth/token",
+		strings.NewReader(`{"usuario":"admin","password":"incorrecta"}`),
+	)
+	context.Request.Header.Set("Content-Type", "application/json")
+
+	handler.GenerarToken(context)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("esperado status %d, obtenido %d", http.StatusUnauthorized, response.Code)
+	}
 }
 
 func TestGoogleCallbackIssuesInternalJWT(t *testing.T) {
@@ -191,6 +241,13 @@ func TestGoogleAuthConfigValidate(t *testing.T) {
 			name: "partial",
 			config: GoogleAuthConfig{
 				ClientID: "client-id",
+			},
+			wantErr: true,
+		},
+		{
+			name: "partial credentials",
+			config: GoogleAuthConfig{
+				Username: "admin",
 			},
 			wantErr: true,
 		},

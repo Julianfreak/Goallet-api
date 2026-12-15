@@ -21,6 +21,7 @@ FROM alpine:3.25 AS runner
 # Crear grupo y usuario con UID/GID explícitos no privilegiados
 RUN --mount=type=secret,id=host_ca,target=/run/secrets/host_ca \
     cp /run/secrets/host_ca /etc/ssl/certs/ca-certificates.crt && \
+    chmod 0644 /etc/ssl/certs/ca-certificates.crt && \
     addgroup -g 10001 -S appgroup && \
     adduser -u 10001 -S appuser -G appgroup
 

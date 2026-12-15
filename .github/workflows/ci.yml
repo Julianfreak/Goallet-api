@@ -45,6 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       JWT_SECRET: "ci-only-jwt-secret-at-least-32-characters"
+      AUTH_USERNAME: "ci-user"
+      AUTH_PASSWORD: "ci-password"
 
     steps:
       - name: Checkout Code

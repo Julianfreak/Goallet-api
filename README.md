@@ -82,7 +82,7 @@ HOST_CA_CERT=/etc/ssl/certs/ca-certificates.crt
 
 ## 🐳 Despliegue con Docker Compose
 
-El proyecto incluye un entorno completamente contenerizado para la API, PostgreSQL, Prometheus, Grafana y Loki.
+El proyecto incluye un entorno completamente contenerizado para la API, la interfaz React, PostgreSQL, Prometheus, Grafana y Loki.
 
 ### Inicialización de la Base de Datos
 Las migraciones SQL se ejecutan automáticamente de forma nativa la primera vez que se crea el contenedor de PostgreSQL gracias al mapeo en `/docker-entrypoint-initdb.d/`.
@@ -95,12 +95,35 @@ docker compose down
 **No utilices** `docker compose down -v` a menos que desees eliminar por completo el volumen persistente de PostgreSQL y reiniciar la base de datos desde cero.
 
 ### 2. Levantar el Stack Completo
-Ejecuta el siguiente comando para construir la imagen de la API y levantar todos los servicios (PostgreSQL con healthcheck, API, Prometheus, Loki, Grafana y Alloy):
+Ejecuta el siguiente comando para construir las imágenes y levantar todos los servicios (API, interfaz React, PostgreSQL, Prometheus, Loki, Grafana y Alloy):
 
 docker compose up --build -d
 
 ### 3. Verificar el Estado de los Contenedores
 docker compose ps
+
+---
+
+## Interfaz Web con React
+
+La interfaz se encuentra en `frontend/` y está desarrollada con React, TypeScript y Vite. Se compila en producción dentro de un contenedor Docker con Nginx y se conecta a la API mediante el proxy `/api/v1`.
+
+### Funcionalidades
+
+- Inicio de sesión mediante Google o acceso de demostración.
+- Dashboard financiero responsivo para móvil, tablet y escritorio.
+- Creación, edición y eliminación de cuentas.
+- Depósitos, retiros y transferencias con clave de idempotencia.
+- Consulta del historial de movimientos.
+- Estados de carga, mensajes de error y confirmaciones visuales.
+
+### URLs
+
+- **Interfaz React:** `http://localhost:5173`
+- **API REST:** `http://localhost:8090/api/v1`
+- **Swagger:** `http://localhost:8090/swagger/index.html`
+
+El frontend se sirve desde el puerto `5173` para evitar conflictos con Grafana, que utiliza el puerto `3000`.
 
 ---
 
@@ -151,6 +174,8 @@ La API soporta el flujo OAuth 2.0 de autorización con Google. Configura estas v
 
 ```env
 JWT_SECRET=una-clave-secreta-de-al-menos-32-caracteres
+AUTH_USERNAME=usuario-previamente-creado
+AUTH_PASSWORD=contraseña-previamente-creada
 GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=tu-client-secret
 GOOGLE_REDIRECT_URL=http://localhost:8090/api/v1/auth/google/callback
@@ -160,12 +185,29 @@ FRONTEND_URL=http://localhost:5173
 
 `JWT_SECRET` es obligatorio y debe tener al menos 32 caracteres. No uses el valor de ejemplo en producción.
 
-El `GOOGLE_REDIRECT_URL` debe coincidir exactamente con una URI autorizada en la consola de Google. Para HTTPS, usa `GOOGLE_COOKIE_SECURE=true`.
+`AUTH_USERNAME` y `AUTH_PASSWORD` representan las credenciales creadas previamente para el acceso por usuario y contraseña. Estas variables deben configurarse juntas y no se almacenan en la interfaz.
+
+El `GOOGLE_REDIRECT_URL` debe coincidir exactamente con una URI autorizada en la consola de Google.
+
+> **Importante:** En desarrollo local con `http://localhost`, conserva `GOOGLE_COOKIE_SECURE=false`. Una cookie marcada como `Secure` no se enviará por HTTP y el callback responderá `400` con `estado OAuth inválido`. Para un entorno HTTPS real, usa `GOOGLE_COOKIE_SECURE=true`.
+
+Para iniciar sesión con usuario y contraseña, envía:
+
+```json
+POST /api/v1/auth/token
+{
+  "usuario": "usuario-previamente-creado",
+  "password": "contraseña-previamente-creada"
+}
+```
+
+Para iniciar sesión con Google:
 
 1. Abre `GET /api/v1/auth/google/login` para iniciar el flujo.
 2. Google redirige a `GET /api/v1/auth/google/callback`.
-3. El callback valida el `id_token` y devuelve el JWT interno de Goallet.
-4. Envía ese JWT como `Authorization: Bearer <token>` en los endpoints protegidos.
+3. El callback valida el `id_token` y genera el JWT interno de Goallet.
+4. El JWT se devuelve al frontend mediante una redirección a `FRONTEND_URL/auth/callback`.
+5. El frontend guarda el token y lo envía como `Authorization: Bearer <token>` en los endpoints protegidos.
 
 El endpoint `POST /api/v1/auth/token` se mantiene disponible para compatibilidad, pero no representa una autenticación con Google.
 
@@ -216,7 +258,7 @@ go test -v -tags=integration ./internal/adapters/storage/...
 | Método | Endpoint | Acceso | Descripción |
 | --- | --- | --- | --- |
 | **GET** | `/health` | **Público** | Comprobación de estado del servicio (liveness/readiness para ALB) |
-| **POST** | `/api/v1/auth/token` | **Público** | Emite un token de acceso JWT válido por 24 horas |
+| **POST** | `/api/v1/auth/token` | **Público** | Valida usuario/contraseña y emite un token JWT válido por 24 horas |
 | **POST** | `/api/v1/cuentas` | **Protegido** | Crea una nueva cuenta bancaria |
 | **GET** | `/api/v1/cuentas` | **Protegido** | Lista todas las cuentas registradas |
 | **GET** | `/api/v1/cuentas/:id` | **Protegido** | Consulta los detalles y saldo de una cuenta por ID |
@@ -245,3 +287,6 @@ go test -v -tags=integration ./internal/adapters/storage/...
 - [x] Fase 12: Arquitectura Dirigida por Eventos con **RabbitMQ** (Publicador y Worker Asíncrono).
 - [x] Fase 13: Estrategia de Fallback y Resiliencia con Tabla de Auditoría (`eventos_auditoria` en PostgreSQL).
 - [x] Fase 14: Endpoint de Health Check para AWS ECS Fargate (`GET /health` con liveness/readiness probe).
+- [x] Fase 15: Interfaz Web React responsiva con Docker, Nginx y conexión a la API REST.
+- [x] Fase 16: Inicio de sesión por usuario/contraseña y autenticación OAuth 2.0 con Google.
+- [x] Fase 17: Flujo de retorno OAuth hacia el frontend y persistencia del JWT en la sesión del navegador.

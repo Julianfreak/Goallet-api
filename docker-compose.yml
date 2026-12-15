@@ -27,6 +27,8 @@ services:
       - GOOGLE_REDIRECT_URL=${GOOGLE_REDIRECT_URL:-http://localhost:8090/api/v1/auth/google/callback}
       - GOOGLE_COOKIE_SECURE=${GOOGLE_COOKIE_SECURE:-false}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - AUTH_USERNAME=${AUTH_USERNAME:?AUTH_USERNAME debe estar configurado}
+      - AUTH_PASSWORD=${AUTH_PASSWORD:?AUTH_PASSWORD debe estar configurado}
     networks:
       - monitoring
       - goallet-net

@@ -149,6 +149,8 @@ func main() {
 		RedirectURL:  getEnv("GOOGLE_REDIRECT_URL", ""),
 		CookieSecure: getEnv("GOOGLE_COOKIE_SECURE", "false") == "true",
 		FrontendURL:  getEnv("FRONTEND_URL", ""),
+		Username:     getEnv("AUTH_USERNAME", ""),
+		Password:     getEnv("AUTH_PASSWORD", ""),
 	}
 	if err := googleAuthConfig.Validate(); err != nil {
 		slog.Error("Configuración de autenticación con Google inválida", "error", err)

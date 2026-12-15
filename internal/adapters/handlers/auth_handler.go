@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -27,9 +28,16 @@ type GoogleAuthConfig struct {
 	RedirectURL  string
 	CookieSecure bool
 	FrontendURL  string
+	Username     string
+	Password     string
 }
 
 func (c GoogleAuthConfig) Validate() error {
+	credentialsConfigured := c.Username != "" || c.Password != ""
+	if credentialsConfigured && (c.Username == "" || c.Password == "") {
+		return errors.New("AUTH_USERNAME y AUTH_PASSWORD deben configurarse juntos")
+	}
+
 	configured := c.ClientID != "" || c.ClientSecret != "" || c.RedirectURL != ""
 	if !configured {
 		return nil
@@ -52,6 +60,8 @@ type AuthHandler struct {
 	oauthConfig   *oauth2.Config
 	exchangeCode  func(context.Context, string) (*oauth2.Token, error)
 	validateToken func(context.Context, string, string) (*idtoken.Payload, error)
+	username      string
+	password      string
 }
 
 func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
@@ -75,6 +85,8 @@ func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
 			return oauthConfig.Exchange(ctx, code)
 		},
 		validateToken: idtoken.Validate,
+		username:      config.Username,
+		password:      config.Password,
 	}
 }
 
@@ -89,7 +101,32 @@ func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
 // @Security     BearerAuth
 // @Router       /auth/token [post]
 func (h *AuthHandler) GenerarToken(c *gin.Context) {
-	h.respondWithJWT(c, "admin-goallet-user", nil, "")
+	var credentials struct {
+		Username string `json:"usuario"`
+		Password string `json:"password"`
+	}
+
+	if err := c.ShouldBindJSON(&credentials); err != nil ||
+		credentials.Username == "" ||
+		credentials.Password == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "usuario y contraseña son obligatorios"})
+		return
+	}
+
+	validUsername := subtle.ConstantTimeCompare(
+		[]byte(credentials.Username),
+		[]byte(h.username),
+	) == 1
+	validPassword := subtle.ConstantTimeCompare(
+		[]byte(credentials.Password),
+		[]byte(h.password),
+	) == 1
+	if !validUsername || !validPassword {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "usuario o contraseña incorrectos"})
+		return
+	}
+
+	h.respondWithJWT(c, credentials.Username, nil, "")
 }
 
 // GoogleLogin godoc
@@ -157,6 +194,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 
 	token, err := h.exchangeCode(c.Request.Context(), code)
 	if err != nil || token == nil {
+		slog.Error("No se pudo intercambiar el código de autorización con Google", "error", err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "no se pudo intercambiar el código de autorización con Google"})
 		return
 	}

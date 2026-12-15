@@ -106,11 +106,19 @@ function App() {
     }
   }
 
-  async function loginWithToken() {
+  async function loginWithCredentials(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
     setLoading(true)
     setError('')
     try {
-      const response = await apiRequest<AuthResponse>('/auth/token', '', { method: 'POST' })
+      const response = await apiRequest<AuthResponse>('/auth/token', '', {
+        method: 'POST',
+        body: {
+          usuario: String(form.get('usuario') ?? ''),
+          password: String(form.get('password') ?? ''),
+        },
+      })
       localStorage.setItem(TOKEN_KEY, response.token)
       setToken(response.token)
     } catch (requestError) {
@@ -223,14 +231,18 @@ function App() {
             <h2>Inicia sesión</h2>
             <p>Accede a tu panel financiero para comenzar.</p>
             {error && <div className="alert">{error}</div>}
+            <form onSubmit={loginWithCredentials}>
+              <label>Usuario<input name="usuario" autoComplete="username" required placeholder="Ingresa tu usuario" /></label>
+              <label>Contraseña<input name="password" type="password" autoComplete="current-password" required placeholder="Ingresa tu contraseña" /></label>
+              <button className="primary-button login-submit" type="submit" disabled={loading}>
+                {loading ? 'Ingresando...' : 'Entrar al panel'}
+              </button>
+            </form>
+            <div className="divider"><span>o continúa con</span></div>
             <button className="google-button" type="button" onClick={loginWithGoogle}>
               <Icon name="google" /> Continuar con Google
             </button>
-            <div className="divider"><span>o usa el acceso de demostración</span></div>
-            <button className="primary-button" type="button" onClick={loginWithToken} disabled={loading}>
-              {loading ? 'Ingresando...' : 'Entrar al panel'}
-            </button>
-            <small>El acceso de demostración genera un token local para probar la interfaz.</small>
+            <small>Las credenciales se configuran previamente en el entorno del servidor.</small>
           </div>
         </section>
       </main>
