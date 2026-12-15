@@ -1,13 +1,13 @@
+# syntax=docker/dockerfile:1
+
 # ETAPA 1: Compilación (Builder)
 FROM golang:1.27-alpine AS builder
-
-# Instalar ca-certificates para dependencias HTTPS durante la descarga
-RUN apk add --no-cache ca-certificates git
 
 WORKDIR /app
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=secret,id=host_ca,target=/run/secrets/host_ca \
+    SSL_CERT_FILE=/run/secrets/host_ca go mod download
 
 COPY . .
 
@@ -16,12 +16,12 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
     -o /app/goallet-api ./cmd/api
 
 # ETAPA 2: Entorno Limpio de Producción
-FROM alpine:3.20 AS runner
-
-RUN apk --no-cache add ca-certificates tzdata
+FROM alpine:3.25 AS runner
 
 # Crear grupo y usuario con UID/GID explícitos no privilegiados
-RUN addgroup -g 10001 -S appgroup && \
+RUN --mount=type=secret,id=host_ca,target=/run/secrets/host_ca \
+    cp /run/secrets/host_ca /etc/ssl/certs/ca-certificates.crt && \
+    addgroup -g 10001 -S appgroup && \
     adduser -u 10001 -S appuser -G appgroup
 
 WORKDIR /app

@@ -12,13 +12,14 @@ import (
 )
 
 type Config struct {
-	Host    string
-	Port    string
-	User    string
-	DBName  string
-	SSLMode string
-	Region  string
-	Creds   aws.CredentialsProvider
+	Host     string
+	Port     string
+	User     string
+	Password string
+	DBName   string
+	SSLMode  string
+	Region   string
+	Creds    aws.CredentialsProvider
 }
 
 func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
@@ -36,17 +37,21 @@ func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("error parseando config de pgxpool: %w", err)
 	}
 
-	endpoint := fmt.Sprintf("%s:%s", strings.TrimSpace(cfg.Host), strings.TrimSpace(cfg.Port))
-	region := strings.TrimSpace(cfg.Region)
-	dbUser := strings.TrimSpace(cfg.User)
+	if cfg.Password != "" {
+		poolCfg.ConnConfig.Password = cfg.Password
+	} else {
+		endpoint := fmt.Sprintf("%s:%s", strings.TrimSpace(cfg.Host), strings.TrimSpace(cfg.Port))
+		region := strings.TrimSpace(cfg.Region)
+		dbUser := strings.TrimSpace(cfg.User)
 
-	poolCfg.BeforeConnect = func(connectCtx context.Context, cc *pgx.ConnConfig) error {
-		token, err := auth.BuildAuthToken(connectCtx, endpoint, region, dbUser, cfg.Creds)
-		if err != nil {
-			return fmt.Errorf("error generando token IAM: %w", err)
+		poolCfg.BeforeConnect = func(connectCtx context.Context, cc *pgx.ConnConfig) error {
+			token, err := auth.BuildAuthToken(connectCtx, endpoint, region, dbUser, cfg.Creds)
+			if err != nil {
+				return fmt.Errorf("error generando token IAM: %w", err)
+			}
+			cc.Password = token
+			return nil
 		}
-		cc.Password = token
-		return nil
 	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)

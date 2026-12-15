@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"goallet-api/internal/adapters/handlers/middleware"
@@ -126,6 +127,48 @@ func TestGoogleCallbackRejectsInvalidState(t *testing.T) {
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("esperado status %d, obtenido %d", http.StatusBadRequest, response.Code)
+	}
+}
+
+func TestGoogleCallbackRedirectsToFrontend(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAuthHandler(GoogleAuthConfig{
+		ClientID:     "google-client",
+		ClientSecret: "google-secret",
+		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
+		FrontendURL:  "http://localhost:5173",
+	})
+	handler.exchangeCode = func(context.Context, string) (*oauth2.Token, error) {
+		return (&oauth2.Token{}).WithExtra(map[string]any{"id_token": "google-id-token"}), nil
+	}
+	handler.validateToken = func(context.Context, string, string) (*idtoken.Payload, error) {
+		return &idtoken.Payload{
+			Subject: "google-subject",
+			Claims: map[string]any{
+				"email":          "user@example.com",
+				"email_verified": true,
+				"name":           "Example User",
+			},
+		}, nil
+	}
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/auth/google/callback?state=expected-state&code=authorization-code",
+		nil,
+	)
+	context.Request.Header.Set("Cookie", googleOAuthStateCookie+"=expected-state")
+
+	handler.GoogleCallback(context)
+
+	if response.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("esperado status %d, obtenido %d: %s", http.StatusTemporaryRedirect, response.Code, response.Body.String())
+	}
+	location := response.Header().Get("Location")
+	if !strings.HasPrefix(location, "http://localhost:5173/auth/callback#token=") {
+		t.Fatalf("redirección inesperada: %s", location)
 	}
 }
 

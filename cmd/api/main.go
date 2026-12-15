@@ -64,7 +64,7 @@ func main() {
 		}
 	}()
 
-	// 3. Configuración y Conexión al Pool de PostgreSQL (pgxpool con AWS RDS IAM Auth)
+	// 3. Configuración y Conexión al Pool de PostgreSQL
 	dbHost := getEnv("DB_HOST", "localhost")
 	dbPort := getEnv("DB_PORT", "5432")
 	dbUser := getEnv("DB_USER", "postgres")
@@ -80,13 +80,14 @@ func main() {
 	}
 
 	dbPool, err := database.NewPool(ctx, database.Config{
-		Host:    dbHost,
-		Port:    dbPort,
-		User:    dbUser,
-		DBName:  dbName,
-		SSLMode: dbSSLMode,
-		Region:  awsRegion,
-		Creds:   awsCfg.Credentials,
+		Host:     dbHost,
+		Port:     dbPort,
+		User:     dbUser,
+		Password: getEnv("DB_PASSWORD", ""),
+		DBName:   dbName,
+		SSLMode:  dbSSLMode,
+		Region:   awsRegion,
+		Creds:    awsCfg.Credentials,
 	})
 	if err != nil {
 		slog.Error("Error crítico al crear el pool de conexiones a PostgreSQL", "error", err)
@@ -98,7 +99,7 @@ func main() {
 		slog.Error("No se pudo establecer conexión con PostgreSQL (Ping fallido)", "error", err)
 		os.Exit(1)
 	}
-	slog.Info("Conexión exitosa y verificada con PostgreSQL (pgxpool con RDS IAM Auth)")
+	slog.Info("Conexión exitosa y verificada con PostgreSQL")
 
 	rabbitURL := os.Getenv("RABBITMQ_URL")
 	if rabbitURL == "" {
@@ -147,6 +148,7 @@ func main() {
 		ClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
 		RedirectURL:  getEnv("GOOGLE_REDIRECT_URL", ""),
 		CookieSecure: getEnv("GOOGLE_COOKIE_SECURE", "false") == "true",
+		FrontendURL:  getEnv("FRONTEND_URL", ""),
 	}
 	if err := googleAuthConfig.Validate(); err != nil {
 		slog.Error("Configuración de autenticación con Google inválida", "error", err)

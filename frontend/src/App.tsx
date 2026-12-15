@@ -1,0 +1,377 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import { apiRequest } from './api'
+import type { AuthResponse, Cuenta, Movimiento } from './api'
+import { Icon } from './icons'
+import './App.css'
+
+type ModalMode = 'create' | 'deposit' | 'withdraw' | 'transfer' | 'edit' | 'delete' | null
+
+const TOKEN_KEY = 'goallet_token'
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(value))
+}
+
+function App() {
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) ?? '')
+  const [accounts, setAccounts] = useState<Cuenta[]>([])
+  const [movements, setMovements] = useState<Movimiento[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [modal, setModal] = useState<ModalMode>(null)
+  const [mobileMenu, setMobileMenu] = useState(false)
+
+  useEffect(() => {
+    if (window.location.pathname === '/auth/callback') {
+      const params = new URLSearchParams(window.location.hash.slice(1))
+      const callbackToken = params.get('token')
+      if (callbackToken) {
+        localStorage.setItem(TOKEN_KEY, callbackToken)
+        setToken(callbackToken)
+      } else {
+        setError('No se recibió un token válido de Google.')
+      }
+      window.history.replaceState({}, '', '/')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!token) return
+    void loadAccounts()
+  }, [token])
+
+  useEffect(() => {
+    if (!selectedId || !token) {
+      setMovements([])
+      return
+    }
+    void loadMovements(selectedId)
+  }, [selectedId, token])
+
+  useEffect(() => {
+    if (!toast) return
+    const timeout = window.setTimeout(() => setToast(''), 3500)
+    return () => window.clearTimeout(timeout)
+  }, [toast])
+
+  const selectedAccount = useMemo(
+    () => accounts.find((account) => account.id === selectedId),
+    [accounts, selectedId],
+  )
+
+  const totalBalance = accounts.reduce((total, account) => total + account.saldo, 0)
+
+  async function loadAccounts() {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await apiRequest<Cuenta[]>('/cuentas', token)
+      setAccounts(data)
+      setSelectedId((current) => current || data[0]?.id || '')
+    } catch (requestError) {
+      const message = requestError instanceof Error ? requestError.message : 'No se pudieron cargar las cuentas.'
+      if (message.toLowerCase().includes('token') || message.toLowerCase().includes('autorización')) {
+        logout()
+      }
+      setError(message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadMovements(accountId: string) {
+    try {
+      const data = await apiRequest<{ data: Movimiento[] }>(
+        `/cuentas/${accountId}/movimientos?limit=8`,
+        token,
+      )
+      setMovements(data.data)
+    } catch {
+      setMovements([])
+    }
+  }
+
+  async function loginWithToken() {
+    setLoading(true)
+    setError('')
+    try {
+      const response = await apiRequest<AuthResponse>('/auth/token', '', { method: 'POST' })
+      localStorage.setItem(TOKEN_KEY, response.token)
+      setToken(response.token)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'No fue posible iniciar sesión.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function loginWithGoogle() {
+    window.location.assign('/api/v1/auth/google/login')
+  }
+
+  function logout() {
+    localStorage.removeItem(TOKEN_KEY)
+    setToken('')
+    setAccounts([])
+    setMovements([])
+    setSelectedId('')
+  }
+
+  async function submitOperation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const holder = String(form.get('holder') ?? '').trim()
+    const amount = Number(form.get('amount'))
+    const destination = String(form.get('destination') ?? '').trim()
+    setLoading(true)
+    setError('')
+
+    try {
+      if (modal === 'create') {
+        await apiRequest<Cuenta>('/cuentas', token, {
+          method: 'POST',
+          body: { titular: holder, saldo_inicial: amount || 0 },
+        })
+        setToast('Cuenta creada correctamente')
+      } else if (modal === 'edit' && selectedAccount) {
+        await apiRequest<Cuenta>(`/cuentas/${selectedAccount.id}`, token, {
+          method: 'PUT',
+          body: { nuevo_titular: holder },
+        })
+        setToast('Titular actualizado')
+      } else if (modal === 'deposit' && selectedAccount) {
+        await apiRequest(`/cuentas/${selectedAccount.id}/depositar`, token, {
+          method: 'POST',
+          body: { monto: amount },
+          idempotent: true,
+        })
+        setToast('Depósito realizado')
+      } else if (modal === 'withdraw' && selectedAccount) {
+        await apiRequest(`/cuentas/${selectedAccount.id}/retirar`, token, {
+          method: 'POST',
+          body: { monto: amount },
+          idempotent: true,
+        })
+        setToast('Retiro realizado')
+      } else if (modal === 'transfer' && selectedAccount) {
+        await apiRequest(`/cuentas/${selectedAccount.id}/transferir`, token, {
+          method: 'POST',
+          body: { cuenta_destino_id: destination, monto: amount },
+          idempotent: true,
+        })
+        setToast('Transferencia completada')
+      }
+      setModal(null)
+      await loadAccounts()
+      if (selectedId) await loadMovements(selectedId)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'No se pudo completar la operación.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function deleteAccount() {
+    if (!selectedAccount) return
+    setLoading(true)
+    setError('')
+    try {
+      await apiRequest(`/cuentas/${selectedAccount.id}`, token, { method: 'DELETE' })
+      setToast('Cuenta eliminada')
+      setModal(null)
+      setSelectedId('')
+      await loadAccounts()
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'No se pudo eliminar la cuenta.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (!token) {
+    return (
+      <main className="login-page">
+        <section className="login-brand">
+          <div className="brand-mark"><Icon name="wallet" /></div>
+          <p className="eyebrow">BILLETERA DIGITAL</p>
+          <h1>Tu dinero,<br /><span>simple y seguro.</span></h1>
+          <p className="login-copy">Gestiona cuentas, movimientos y transferencias desde una experiencia clara, rápida y pensada para todos tus dispositivos.</p>
+          <div className="trust-row">
+            <span><Icon name="check" /> Datos protegidos</span>
+            <span><Icon name="check" /> Operaciones seguras</span>
+          </div>
+        </section>
+        <section className="login-panel">
+          <div className="login-card">
+            <div className="mobile-brand"><div className="brand-mark"><Icon name="wallet" /></div><strong>Goallet</strong></div>
+            <p className="eyebrow">BIENVENIDO</p>
+            <h2>Inicia sesión</h2>
+            <p>Accede a tu panel financiero para comenzar.</p>
+            {error && <div className="alert">{error}</div>}
+            <button className="google-button" type="button" onClick={loginWithGoogle}>
+              <Icon name="google" /> Continuar con Google
+            </button>
+            <div className="divider"><span>o usa el acceso de demostración</span></div>
+            <button className="primary-button" type="button" onClick={loginWithToken} disabled={loading}>
+              {loading ? 'Ingresando...' : 'Entrar al panel'}
+            </button>
+            <small>El acceso de demostración genera un token local para probar la interfaz.</small>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className={mobileMenu ? 'sidebar open' : 'sidebar'}>
+        <div className="brand"><div className="brand-mark"><Icon name="wallet" /></div><strong>Goallet</strong></div>
+        <nav>
+          <button className="nav-item active" type="button"><Icon name="dashboard" />Resumen</button>
+          <button className="nav-item" type="button" onClick={() => document.querySelector('.accounts-section')?.scrollIntoView({ behavior: 'smooth' })}><Icon name="accounts" />Cuentas</button>
+          <button className="nav-item" type="button" onClick={() => document.querySelector('.activity-section')?.scrollIntoView({ behavior: 'smooth' })}><Icon name="activity" />Actividad</button>
+        </nav>
+        <div className="sidebar-bottom">
+          <button className="nav-item" type="button"><Icon name="settings" />Configuración</button>
+          <button className="nav-item logout" type="button" onClick={logout}><Icon name="logout" />Cerrar sesión</button>
+        </div>
+      </aside>
+      {mobileMenu && <button className="sidebar-backdrop" aria-label="Cerrar menú" onClick={() => setMobileMenu(false)} />}
+
+      <main className="main-content">
+        <header className="topbar">
+          <button className="menu-button" type="button" aria-label="Abrir menú" onClick={() => setMobileMenu(true)}><Icon name="menu" /></button>
+          <div>
+            <p className="eyebrow">PANEL FINANCIERO</p>
+            <h1>Hola, bienvenido de vuelta</h1>
+          </div>
+          <button className="avatar" type="button" aria-label="Perfil">GO</button>
+        </header>
+
+        {error && <div className="alert dashboard-alert">{error}<button type="button" onClick={() => setError('')}><Icon name="close" /></button></div>}
+
+        <section className="summary-grid">
+          <article className="summary-card balance-card">
+            <div className="summary-icon"><Icon name="wallet" /></div>
+            <div><span>Balance total</span><strong>{formatCurrency(totalBalance)}</strong><small>Disponible en todas tus cuentas</small></div>
+          </article>
+          <article className="summary-card">
+            <div className="summary-icon soft"><Icon name="accounts" /></div>
+            <div><span>Cuentas activas</span><strong>{accounts.length}</strong><small>{accounts.length === 1 ? 'Cuenta registrada' : 'Cuentas registradas'}</small></div>
+          </article>
+          <article className="summary-card">
+            <div className="summary-icon soft"><Icon name="activity" /></div>
+            <div><span>Movimientos recientes</span><strong>{movements.length}</strong><small>Última actividad disponible</small></div>
+          </article>
+        </section>
+
+        <section className="accounts-section">
+          <div className="section-heading">
+            <div><p className="eyebrow">TUS CUENTAS</p><h2>Resumen de billeteras</h2></div>
+            <button className="primary-button compact" type="button" onClick={() => setModal('create')}><Icon name="plus" />Nueva cuenta</button>
+          </div>
+          {loading && accounts.length === 0 ? (
+            <div className="empty-state"><span className="spinner" />Cargando cuentas...</div>
+          ) : accounts.length === 0 ? (
+            <div className="empty-state"><div className="empty-icon"><Icon name="wallet" /></div><h3>Crea tu primera cuenta</h3><p>Empieza a gestionar tu dinero con una billetera nueva.</p><button className="primary-button compact" type="button" onClick={() => setModal('create')}><Icon name="plus" />Crear cuenta</button></div>
+          ) : (
+            <div className="account-grid">
+              {accounts.map((account) => (
+                <button className={selectedId === account.id ? 'account-card selected' : 'account-card'} type="button" key={account.id} onClick={() => setSelectedId(account.id)}>
+                  <div className="account-card-top"><span className="account-icon"><Icon name="wallet" /></span><span className="account-status">ACTIVA</span></div>
+                  <span className="account-name">{account.titular}</span>
+                  <strong>{formatCurrency(account.saldo)}</strong>
+                  <small>Creada {formatDate(account.created_at)}</small>
+                  <span className="account-id">•••• {account.id.slice(-6)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {selectedAccount && (
+          <section className="workspace-grid">
+            <article className="detail-card">
+              <div className="detail-header">
+                <div><p className="eyebrow">CUENTA SELECCIONADA</p><h2>{selectedAccount.titular}</h2></div>
+                <button className="text-button" type="button" onClick={() => setModal('edit')}>Editar titular</button>
+              </div>
+              <div className="detail-balance"><span>Saldo disponible</span><strong>{formatCurrency(selectedAccount.saldo)}</strong></div>
+              <div className="quick-actions">
+                <button type="button" onClick={() => setModal('deposit')}><span><Icon name="arrow-down" /></span><strong>Depositar</strong><small>Añadir fondos</small></button>
+                <button type="button" onClick={() => setModal('withdraw')}><span><Icon name="arrow-up" /></span><strong>Retirar</strong><small>Extraer fondos</small></button>
+                <button type="button" onClick={() => setModal('transfer')}><span><Icon name="transfer" /></span><strong>Transferir</strong><small>Enviar dinero</small></button>
+              </div>
+              <button className="delete-link" type="button" onClick={() => setModal('delete')}>Eliminar cuenta</button>
+            </article>
+
+            <article className="activity-section">
+              <div className="section-heading"><div><p className="eyebrow">ACTIVIDAD</p><h2>Movimientos recientes</h2></div></div>
+              {movements.length === 0 ? (
+                <div className="activity-empty">No hay movimientos registrados todavía.</div>
+              ) : (
+                <div className="movement-list">
+                  {movements.map((movement) => (
+                    <div className="movement" key={movement.id}>
+                      <span className={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'movement-icon outgoing' : 'movement-icon'}>
+                        <Icon name={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'arrow-up' : 'arrow-down'} />
+                      </span>
+                      <div><strong>{movement.tipo.replaceAll('_', ' ')}</strong><small>{formatDate(movement.created_at)}</small></div>
+                      <div className="movement-amount"><strong>{movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? '-' : '+'}{formatCurrency(movement.monto)}</strong><small>Saldo {formatCurrency(movement.saldo_nuevo)}</small></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          </section>
+        )}
+      </main>
+
+      {modal && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setModal(null)}>
+          <section className="modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
+            <button className="modal-close" type="button" aria-label="Cerrar" onClick={() => setModal(null)}><Icon name="close" /></button>
+            {modal === 'delete' ? (
+              <>
+                <div className="modal-icon danger"><Icon name="wallet" /></div>
+                <h2>Eliminar cuenta</h2>
+                <p>Esta acción eliminará la cuenta de {selectedAccount?.titular}. Solo puedes eliminar cuentas con saldo cero.</p>
+                <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setModal(null)}>Cancelar</button><button className="danger-button" type="button" onClick={deleteAccount} disabled={loading}>{loading ? 'Eliminando...' : 'Eliminar cuenta'}</button></div>
+              </>
+            ) : (
+              <form onSubmit={submitOperation}>
+                <div className="modal-icon"><Icon name={modal === 'create' ? 'plus' : modal === 'transfer' ? 'transfer' : modal === 'withdraw' ? 'arrow-up' : modal === 'edit' ? 'settings' : 'arrow-down'} /></div>
+                <h2>{modal === 'create' ? 'Crear nueva cuenta' : modal === 'edit' ? 'Editar titular' : modal === 'deposit' ? 'Depositar fondos' : modal === 'withdraw' ? 'Retirar fondos' : 'Transferir fondos'}</h2>
+                <p>{modal === 'create' ? 'Registra una nueva billetera.' : modal === 'edit' ? 'Actualiza el nombre asociado a esta cuenta.' : 'Completa los datos de la operación.'}</p>
+                {(modal === 'create' || modal === 'edit') && <label>Nombre del titular<input name="holder" required defaultValue={modal === 'edit' ? selectedAccount?.titular : ''} placeholder="Ej. María González" /></label>}
+                {modal === 'create' && <label>Saldo inicial<input name="amount" type="number" min="0" step="0.01" defaultValue="0" /></label>}
+                {(modal === 'deposit' || modal === 'withdraw' || modal === 'transfer') && <label>Monto<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0" /></label>}
+                {modal === 'transfer' && <label>ID de cuenta destino<input name="destination" required placeholder="UUID de la cuenta destino" /></label>}
+                <div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setModal(null)}>Cancelar</button><button className="primary-button" type="submit" disabled={loading}>{loading ? 'Procesando...' : 'Confirmar'}</button></div>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+
+      {toast && <div className="toast"><span><Icon name="check" /></span>{toast}</div>}
+    </div>
+  )
+}
+
+export default App

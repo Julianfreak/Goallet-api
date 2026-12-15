@@ -17,7 +17,7 @@ El sistema aísla completamente la lógica del negocio de los frameworks web, me
 
 ### Mejoras de diseño SOLID
 
-- El punto de entrada reutiliza `internal/database.NewPool` para encapsular la creación del pool PostgreSQL y la autenticación IAM de RDS.
+- El punto de entrada reutiliza `internal/database.NewPool` para encapsular la creación del pool PostgreSQL. Usa `DB_PASSWORD` para autenticación local y IAM de AWS cuando no se configura contraseña.
 - El adaptador HTTP centraliza el registro de rutas y middleware en `handlers.NewRouter`; las dependencias de servicio, readiness e idempotencia se inyectan desde el arranque.
 - El handler de health check depende de la interfaz pequeña `HealthChecker` (`Ping(context.Context) error`) en lugar de depender directamente de `pgxpool`, facilitando pruebas y reduciendo el acoplamiento a la infraestructura.
 
@@ -77,6 +77,8 @@ DB_SSLMODE=disable
 PORT=8080
 API_PORT=8090
 GF_ADMIN_PASSWORD=tu_password_seguro_local
+# Ruta al bundle de CA del host (necesaria si el entorno usa una CA corporativa)
+HOST_CA_CERT=/etc/ssl/certs/ca-certificates.crt
 
 ## 🐳 Despliegue con Docker Compose
 
@@ -153,6 +155,7 @@ GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=tu-client-secret
 GOOGLE_REDIRECT_URL=http://localhost:8090/api/v1/auth/google/callback
 GOOGLE_COOKIE_SECURE=false
+FRONTEND_URL=http://localhost:5173
 ```
 
 `JWT_SECRET` es obligatorio y debe tener al menos 32 caracteres. No uses el valor de ejemplo en producción.
@@ -174,6 +177,7 @@ El endpoint `POST /api/v1/auth/token` se mantiene disponible para compatibilidad
 | --- | --- | --- |
 | **Health Check** | `http://localhost:8080/health` | Comprobación de estado para ALB (liveness + readiness) |
 | **API REST (Gin)** | `http://localhost:8090/api/v1` | Endpoints de negocio (cuentas, transferencias, depósitos) |
+| **Interfaz React** | `http://localhost:5173` | Panel web responsivo para cuentas y operaciones |
 | **Base de Datos (Postgres)** | `localhost:5432` | Motor relacional con persistencia transaccional ACID |
 | **Métricas (Prometheus)** | `http://localhost:2112/metrics` | Endpoint de telemetría e inspección de Goroutines / Memoria |
 | **Tableros (Grafana)** | `http://localhost:3000` | Visualización centralizada de logs y métricas |

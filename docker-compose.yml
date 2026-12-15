@@ -6,6 +6,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      secrets:
+        - host_ca
     container_name: goallet-api
     restart: "no"
     ports:
@@ -24,6 +26,7 @@ services:
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - GOOGLE_REDIRECT_URL=${GOOGLE_REDIRECT_URL:-http://localhost:8090/api/v1/auth/google/callback}
       - GOOGLE_COOKIE_SECURE=${GOOGLE_COOKIE_SECURE:-false}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
     networks:
       - monitoring
       - goallet-net
@@ -33,7 +36,25 @@ services:
       rabbitmq:
         condition: service_healthy
   # ==========================================================
-  # 2. PROMETHEUS (Métricas)
+  # 2. INTERFAZ WEB REACT
+  # ==========================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      secrets:
+        - host_ca
+    container_name: goallet-web
+    restart: "no"
+    ports:
+      - "5173:80"
+    networks:
+      - monitoring
+    depends_on:
+      - goallet-api
+
+  # ==========================================================
+  # 3. PROMETHEUS (Métricas)
   # ==========================================================
   prometheus:
     image: prom/prometheus:v2.54.0
@@ -49,7 +70,7 @@ services:
       - monitoring
 
   # ==========================================================
-  # 3. LOKI (Logs)
+  # 4. LOKI (Logs)
   # ==========================================================
   loki:
     image: grafana/loki:3.0.0
@@ -62,7 +83,7 @@ services:
       - monitoring
 
   # ==========================================================
-  # 4. GRAFANA (Visualización)
+  # 5. GRAFANA (Visualización)
   # ==========================================================
   grafana:
     image: grafana/grafana:11.1.0
@@ -85,7 +106,7 @@ services:
       - loki
 
   # ==========================================================
-  # 5. ALLOY (Recolector de Telemetría)
+  # 6. ALLOY (Recolector de Telemetría)
   # ==========================================================
   alloy:
     image: grafana/alloy:v1.2.1
@@ -157,3 +178,7 @@ networks:
 volumes:
   grafana-data:
   postgres_data:
+
+secrets:
+  host_ca:
+    file: ${HOST_CA_CERT:-/etc/ssl/certs/ca-certificates.crt}

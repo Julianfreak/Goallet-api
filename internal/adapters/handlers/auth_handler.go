@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"goallet-api/internal/adapters/handlers/middleware"
@@ -25,6 +26,7 @@ type GoogleAuthConfig struct {
 	ClientSecret string
 	RedirectURL  string
 	CookieSecure bool
+	FrontendURL  string
 }
 
 func (c GoogleAuthConfig) Validate() error {
@@ -34,6 +36,13 @@ func (c GoogleAuthConfig) Validate() error {
 	}
 	if c.ClientID == "" || c.ClientSecret == "" || c.RedirectURL == "" {
 		return errors.New("GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET y GOOGLE_REDIRECT_URL deben configurarse juntos")
+	}
+	if c.FrontendURL != "" {
+		parsedFrontendURL, err := url.ParseRequestURI(c.FrontendURL)
+		if err != nil || parsedFrontendURL.Host == "" ||
+			(parsedFrontendURL.Scheme != "http" && parsedFrontendURL.Scheme != "https") {
+			return errors.New("FRONTEND_URL debe ser una URL HTTP o HTTPS válida")
+		}
 	}
 	return nil
 }
@@ -80,7 +89,7 @@ func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
 // @Security     BearerAuth
 // @Router       /auth/token [post]
 func (h *AuthHandler) GenerarToken(c *gin.Context) {
-	h.respondWithJWT(c, "admin-goallet-user", nil)
+	h.respondWithJWT(c, "admin-goallet-user", nil, "")
 }
 
 // GoogleLogin godoc
@@ -175,7 +184,7 @@ func (h *AuthHandler) GoogleCallback(c *gin.Context) {
 		"email": email,
 		"name":  payload.Claims["name"],
 	}
-	h.respondWithJWT(c, payload.Subject, claims)
+	h.respondWithJWT(c, payload.Subject, claims, h.googleConfig.FrontendURL)
 }
 
 func (h *AuthHandler) googleConfigured() bool {
@@ -192,7 +201,7 @@ func generateOAuthState() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(bytes), nil
 }
 
-func (h *AuthHandler) respondWithJWT(c *gin.Context, subject string, extraClaims map[string]any) {
+func (h *AuthHandler) respondWithJWT(c *gin.Context, subject string, extraClaims map[string]any, frontendURL string) {
 	claims := jwt.MapClaims{
 		"sub": subject,
 		"exp": time.Now().Add(time.Hour * 24).Unix(), // Expira en 24 horas
@@ -206,6 +215,11 @@ func (h *AuthHandler) respondWithJWT(c *gin.Context, subject string, extraClaims
 	tokenString, err := token.SignedString(middleware.JwtSecret)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "no se pudo generar el token de acceso"})
+		return
+	}
+
+	if frontendURL != "" {
+		c.Redirect(http.StatusTemporaryRedirect, frontendURL+"/auth/callback#token="+url.QueryEscape(tokenString))
 		return
 	}
 
