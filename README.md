@@ -120,11 +120,11 @@ La interfaz se encuentra en `frontend/` y está desarrollada con React, TypeScri
 
 ### URLs
 
-- **Interfaz React:** `http://localhost:5173`
+- **Interfaz React:** `http://localhost:5175`
 - **API REST:** `http://localhost:8090/api/v1`
 - **Swagger:** `http://localhost:8090/swagger/index.html`
 
-El frontend se sirve desde el puerto `5173` para evitar conflictos con Grafana, que utiliza el puerto `3000`.
+El frontend se sirve desde el puerto `5175` para evitar conflictos con Grafana, que utiliza el puerto `3000`.
 
 ---
 
@@ -181,7 +181,7 @@ GOOGLE_CLIENT_ID=tu-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=tu-client-secret
 GOOGLE_REDIRECT_URL=http://localhost:8090/api/v1/auth/google/callback
 GOOGLE_COOKIE_SECURE=false
-FRONTEND_URL=http://localhost:5173
+FRONTEND_URL=http://localhost:5175
 ```
 
 `JWT_SECRET` es obligatorio y debe tener al menos 32 caracteres. No uses el valor de ejemplo en producción.
@@ -220,7 +220,7 @@ El endpoint `POST /api/v1/auth/token` se mantiene disponible para compatibilidad
 | --- | --- | --- |
 | **Health Check** | `http://localhost:8080/health` | Comprobación de estado para ALB (liveness + readiness) |
 | **API REST (Gin)** | `http://localhost:8090/api/v1` | Endpoints de negocio (cuentas, transferencias, depósitos) |
-| **Interfaz React** | `http://localhost:5173` | Panel web responsivo para cuentas y operaciones |
+| **Interfaz React** | `http://localhost:5175` | Panel web responsivo para cuentas y operaciones |
 | **Base de Datos (Postgres)** | `localhost:5432` | Motor relacional con persistencia transaccional ACID |
 | **Métricas (Prometheus)** | `http://localhost:2112/metrics` | Endpoint de telemetría e inspección de Goroutines / Memoria |
 | **Tableros (Grafana)** | `http://localhost:3000` | Visualización centralizada de logs y métricas |

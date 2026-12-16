@@ -186,7 +186,7 @@ func TestGoogleCallbackRedirectsToFrontend(t *testing.T) {
 		ClientID:     "google-client",
 		ClientSecret: "google-secret",
 		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
-		FrontendURL:  "http://localhost:5173",
+		FrontendURL:  "http://localhost:5175",
 	})
 	handler.exchangeCode = func(context.Context, string) (*oauth2.Token, error) {
 		return (&oauth2.Token{}).WithExtra(map[string]any{"id_token": "google-id-token"}), nil
@@ -217,7 +217,7 @@ func TestGoogleCallbackRedirectsToFrontend(t *testing.T) {
 		t.Fatalf("esperado status %d, obtenido %d: %s", http.StatusTemporaryRedirect, response.Code, response.Body.String())
 	}
 	location := response.Header().Get("Location")
-	if !strings.HasPrefix(location, "http://localhost:5173/auth/callback#token=") {
+	if !strings.HasPrefix(location, "http://localhost:5175/auth/callback#token=") {
 		t.Fatalf("redirección inesperada: %s", location)
 	}
 }
