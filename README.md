@@ -115,6 +115,7 @@ La interfaz se encuentra en `frontend/` y está desarrollada con React, TypeScri
 - Creación, edición y eliminación de cuentas.
 - Depósitos, retiros y transferencias con clave de idempotencia.
 - Consulta del historial de movimientos.
+- Configuración de privacidad para ocultar saldos, guardada en el dispositivo.
 - Estados de carga, mensajes de error y confirmaciones visuales.
 
 ### URLs

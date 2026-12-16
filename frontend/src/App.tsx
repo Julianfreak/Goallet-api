@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiRequest } from './api'
 import type { AuthResponse, Cuenta, Movimiento } from './api'
@@ -8,8 +8,10 @@ import './App.css'
 type ModalMode = 'create' | 'deposit' | 'withdraw' | 'transfer' | 'edit' | 'delete' | null
 
 const TOKEN_KEY = 'goallet_token'
+const HIDE_BALANCES_KEY = 'goallet_hide_balances'
 
-function formatCurrency(value: number) {
+function formatCurrency(value: number, hidden = false) {
+  if (hidden) return '••••••'
   return new Intl.NumberFormat('es-CO', {
     style: 'currency',
     currency: 'COP',
@@ -35,6 +37,11 @@ function App() {
   const [toast, setToast] = useState('')
   const [modal, setModal] = useState<ModalMode>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const pendingScrollRef = useRef<string | null>(null)
+  const [hideBalances, setHideBalances] = useState(
+    () => localStorage.getItem(HIDE_BALANCES_KEY) === 'true',
+  )
 
   useEffect(() => {
     if (window.location.pathname === '/auth/callback') {
@@ -62,6 +69,12 @@ function App() {
     }
     void loadMovements(selectedId)
   }, [selectedId, token])
+
+  useEffect(() => {
+    if (showSettings || !pendingScrollRef.current) return
+    document.querySelector(pendingScrollRef.current)?.scrollIntoView({ behavior: 'smooth' })
+    pendingScrollRef.current = null
+  }, [showSettings])
 
   useEffect(() => {
     if (!toast) return
@@ -138,6 +151,16 @@ function App() {
     setAccounts([])
     setMovements([])
     setSelectedId('')
+  }
+
+  function navigateToSection(selector: string) {
+    setMobileMenu(false)
+    if (showSettings) {
+      pendingScrollRef.current = selector
+      setShowSettings(false)
+      return
+    }
+    document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth' })
   }
 
   async function submitOperation(event: FormEvent<HTMLFormElement>) {
@@ -254,12 +277,12 @@ function App() {
       <aside className={mobileMenu ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><div className="brand-mark"><Icon name="wallet" /></div><strong>Goallet</strong></div>
         <nav>
-          <button className="nav-item active" type="button"><Icon name="dashboard" />Resumen</button>
-          <button className="nav-item" type="button" onClick={() => document.querySelector('.accounts-section')?.scrollIntoView({ behavior: 'smooth' })}><Icon name="accounts" />Cuentas</button>
-          <button className="nav-item" type="button" onClick={() => document.querySelector('.activity-section')?.scrollIntoView({ behavior: 'smooth' })}><Icon name="activity" />Actividad</button>
+          <button className={showSettings ? 'nav-item' : 'nav-item active'} type="button" onClick={() => { setShowSettings(false); setMobileMenu(false) }}><Icon name="dashboard" />Resumen</button>
+          <button className="nav-item" type="button" onClick={() => navigateToSection('.accounts-section')}><Icon name="accounts" />Cuentas</button>
+          <button className="nav-item" type="button" onClick={() => navigateToSection('.activity-section')}><Icon name="activity" />Actividad</button>
         </nav>
         <div className="sidebar-bottom">
-          <button className="nav-item" type="button"><Icon name="settings" />Configuración</button>
+          <button className={showSettings ? 'nav-item active' : 'nav-item'} type="button" onClick={() => { setShowSettings(true); setMobileMenu(false) }}><Icon name="settings" />Configuración</button>
           <button className="nav-item logout" type="button" onClick={logout}><Icon name="logout" />Cerrar sesión</button>
         </div>
       </aside>
@@ -270,17 +293,40 @@ function App() {
           <button className="menu-button" type="button" aria-label="Abrir menú" onClick={() => setMobileMenu(true)}><Icon name="menu" /></button>
           <div>
             <p className="eyebrow">PANEL FINANCIERO</p>
-            <h1>Hola, bienvenido de vuelta</h1>
+          <h1>{showSettings ? 'Configuración' : 'Hola, bienvenido de vuelta'}</h1>
           </div>
           <button className="avatar" type="button" aria-label="Perfil">GO</button>
         </header>
 
         {error && <div className="alert dashboard-alert">{error}<button type="button" onClick={() => setError('')}><Icon name="close" /></button></div>}
 
+        {showSettings ? (
+          <section className="settings-page">
+            <div className="section-heading">
+              <div><p className="eyebrow">PREFERENCIAS</p><h2>Configuración de privacidad</h2></div>
+            </div>
+            <article className="settings-card">
+              <label className="settings-option">
+                <span><strong>Ocultar saldos</strong><small>Oculta los importes de cuentas y movimientos en el panel.</small><small>La preferencia se guarda en este dispositivo.</small></span>
+                <input
+                  type="checkbox"
+                  checked={hideBalances}
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked
+                    setHideBalances(checked)
+                    localStorage.setItem(HIDE_BALANCES_KEY, String(checked))
+                  }}
+                  aria-label="Ocultar saldos"
+                />
+              </label>
+            </article>
+          </section>
+        ) : (
+          <>
         <section className="summary-grid">
           <article className="summary-card balance-card">
             <div className="summary-icon"><Icon name="wallet" /></div>
-            <div><span>Balance total</span><strong>{formatCurrency(totalBalance)}</strong><small>Disponible en todas tus cuentas</small></div>
+            <div><span>Balance total</span><strong>{formatCurrency(totalBalance, hideBalances)}</strong><small>Disponible en todas tus cuentas</small></div>
           </article>
           <article className="summary-card">
             <div className="summary-icon soft"><Icon name="accounts" /></div>
@@ -307,7 +353,7 @@ function App() {
                 <button className={selectedId === account.id ? 'account-card selected' : 'account-card'} type="button" key={account.id} onClick={() => setSelectedId(account.id)}>
                   <div className="account-card-top"><span className="account-icon"><Icon name="wallet" /></span><span className="account-status">ACTIVA</span></div>
                   <span className="account-name">{account.titular}</span>
-                  <strong>{formatCurrency(account.saldo)}</strong>
+                  <strong>{formatCurrency(account.saldo, hideBalances)}</strong>
                   <small>Creada {formatDate(account.created_at)}</small>
                   <span className="account-id">•••• {account.id.slice(-6)}</span>
                 </button>
@@ -323,7 +369,7 @@ function App() {
                 <div><p className="eyebrow">CUENTA SELECCIONADA</p><h2>{selectedAccount.titular}</h2></div>
                 <button className="text-button" type="button" onClick={() => setModal('edit')}>Editar titular</button>
               </div>
-              <div className="detail-balance"><span>Saldo disponible</span><strong>{formatCurrency(selectedAccount.saldo)}</strong></div>
+              <div className="detail-balance"><span>Saldo disponible</span><strong>{formatCurrency(selectedAccount.saldo, hideBalances)}</strong></div>
               <div className="quick-actions">
                 <button type="button" onClick={() => setModal('deposit')}><span><Icon name="arrow-down" /></span><strong>Depositar</strong><small>Añadir fondos</small></button>
                 <button type="button" onClick={() => setModal('withdraw')}><span><Icon name="arrow-up" /></span><strong>Retirar</strong><small>Extraer fondos</small></button>
@@ -344,13 +390,15 @@ function App() {
                         <Icon name={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'arrow-up' : 'arrow-down'} />
                       </span>
                       <div><strong>{movement.tipo.replaceAll('_', ' ')}</strong><small>{formatDate(movement.created_at)}</small></div>
-                      <div className="movement-amount"><strong>{movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? '-' : '+'}{formatCurrency(movement.monto)}</strong><small>Saldo {formatCurrency(movement.saldo_nuevo)}</small></div>
+                      <div className="movement-amount"><strong>{movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? '-' : '+'}{formatCurrency(movement.monto, hideBalances)}</strong><small>Saldo {formatCurrency(movement.saldo_nuevo, hideBalances)}</small></div>
                     </div>
                   ))}
                 </div>
               )}
             </article>
           </section>
+        )}
+          </>
         )}
       </main>
 
