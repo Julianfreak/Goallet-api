@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { apiRequest } from './api'
 import type { AuthResponse, Cuenta, Movimiento } from './api'
@@ -6,6 +6,7 @@ import { Icon } from './icons'
 import './App.css'
 
 type ModalMode = 'create' | 'deposit' | 'withdraw' | 'transfer' | 'edit' | 'delete' | null
+type ActiveView = 'summary' | 'accounts' | 'activity' | 'settings'
 
 const TOKEN_KEY = 'goallet_token'
 const HIDE_BALANCES_KEY = 'goallet_hide_balances'
@@ -37,8 +38,7 @@ function App() {
   const [toast, setToast] = useState('')
   const [modal, setModal] = useState<ModalMode>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
-  const pendingScrollRef = useRef<string | null>(null)
+  const [activeView, setActiveView] = useState<ActiveView>('summary')
   const [hideBalances, setHideBalances] = useState(
     () => localStorage.getItem(HIDE_BALANCES_KEY) === 'true',
   )
@@ -69,12 +69,6 @@ function App() {
     }
     void loadMovements(selectedId)
   }, [selectedId, token])
-
-  useEffect(() => {
-    if (showSettings || !pendingScrollRef.current) return
-    document.querySelector(pendingScrollRef.current)?.scrollIntoView({ behavior: 'smooth' })
-    pendingScrollRef.current = null
-  }, [showSettings])
 
   useEffect(() => {
     if (!toast) return
@@ -153,14 +147,9 @@ function App() {
     setSelectedId('')
   }
 
-  function navigateToSection(selector: string) {
+  function navigateToView(view: ActiveView) {
+    setActiveView(view)
     setMobileMenu(false)
-    if (showSettings) {
-      pendingScrollRef.current = selector
-      setShowSettings(false)
-      return
-    }
-    document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth' })
   }
 
   async function submitOperation(event: FormEvent<HTMLFormElement>) {
@@ -276,13 +265,13 @@ function App() {
     <div className="app-shell">
       <aside className={mobileMenu ? 'sidebar open' : 'sidebar'}>
         <div className="brand"><div className="brand-mark"><Icon name="wallet" /></div><strong>Goallet</strong></div>
-        <nav>
-          <button className={showSettings ? 'nav-item' : 'nav-item active'} type="button" onClick={() => { setShowSettings(false); setMobileMenu(false) }}><Icon name="dashboard" />Resumen</button>
-          <button className="nav-item" type="button" onClick={() => navigateToSection('.accounts-section')}><Icon name="accounts" />Cuentas</button>
-          <button className="nav-item" type="button" onClick={() => navigateToSection('.activity-section')}><Icon name="activity" />Actividad</button>
+        <nav aria-label="Navegación principal">
+          <button className={activeView === 'summary' ? 'nav-item active' : 'nav-item'} type="button" aria-current={activeView === 'summary' ? 'page' : undefined} onClick={() => navigateToView('summary')}><Icon name="dashboard" />Resumen</button>
+          <button className={activeView === 'accounts' ? 'nav-item active' : 'nav-item'} type="button" aria-current={activeView === 'accounts' ? 'page' : undefined} onClick={() => navigateToView('accounts')}><Icon name="accounts" />Cuentas</button>
+          <button className={activeView === 'activity' ? 'nav-item active' : 'nav-item'} type="button" aria-current={activeView === 'activity' ? 'page' : undefined} onClick={() => navigateToView('activity')}><Icon name="activity" />Actividad</button>
         </nav>
         <div className="sidebar-bottom">
-          <button className={showSettings ? 'nav-item active' : 'nav-item'} type="button" onClick={() => { setShowSettings(true); setMobileMenu(false) }}><Icon name="settings" />Configuración</button>
+          <button className={activeView === 'settings' ? 'nav-item active' : 'nav-item'} type="button" aria-current={activeView === 'settings' ? 'page' : undefined} onClick={() => navigateToView('settings')}><Icon name="settings" />Configuración</button>
           <button className="nav-item logout" type="button" onClick={logout}><Icon name="logout" />Cerrar sesión</button>
         </div>
       </aside>
@@ -293,14 +282,14 @@ function App() {
           <button className="menu-button" type="button" aria-label="Abrir menú" onClick={() => setMobileMenu(true)}><Icon name="menu" /></button>
           <div>
             <p className="eyebrow">PANEL FINANCIERO</p>
-          <h1>{showSettings ? 'Configuración' : 'Hola, bienvenido de vuelta'}</h1>
+            <h1>{activeView === 'settings' ? 'Configuración' : activeView === 'accounts' ? 'Cuentas' : activeView === 'activity' ? 'Actividad' : 'Hola, bienvenido de vuelta'}</h1>
           </div>
           <button className="avatar" type="button" aria-label="Perfil">GO</button>
         </header>
 
         {error && <div className="alert dashboard-alert">{error}<button type="button" onClick={() => setError('')}><Icon name="close" /></button></div>}
 
-        {showSettings ? (
+        {activeView === 'settings' ? (
           <section className="settings-page">
             <div className="section-heading">
               <div><p className="eyebrow">PREFERENCIAS</p><h2>Configuración de privacidad</h2></div>
@@ -323,7 +312,7 @@ function App() {
           </section>
         ) : (
           <>
-        <section className="summary-grid">
+        {activeView === 'summary' && <section className="summary-grid">
           <article className="summary-card balance-card">
             <div className="summary-icon"><Icon name="wallet" /></div>
             <div><span>Balance total</span><strong>{formatCurrency(totalBalance, hideBalances)}</strong><small>Disponible en todas tus cuentas</small></div>
@@ -336,9 +325,9 @@ function App() {
             <div className="summary-icon soft"><Icon name="activity" /></div>
             <div><span>Movimientos recientes</span><strong>{movements.length}</strong><small>Última actividad disponible</small></div>
           </article>
-        </section>
+        </section>}
 
-        <section className="accounts-section">
+        {activeView === 'accounts' && <section className="accounts-section">
           <div className="section-heading">
             <div><p className="eyebrow">TUS CUENTAS</p><h2>Resumen de billeteras</h2></div>
             <button className="primary-button compact" type="button" onClick={() => setModal('create')}><Icon name="plus" />Nueva cuenta</button>
@@ -360,10 +349,10 @@ function App() {
               ))}
             </div>
           )}
-        </section>
+        </section>}
 
-        {selectedAccount && (
-          <section className="workspace-grid">
+        {activeView === 'accounts' && selectedAccount && (
+          <section className="account-detail">
             <article className="detail-card">
               <div className="detail-header">
                 <div><p className="eyebrow">CUENTA SELECCIONADA</p><h2>{selectedAccount.titular}</h2></div>
@@ -377,25 +366,33 @@ function App() {
               </div>
               <button className="delete-link" type="button" onClick={() => setModal('delete')}>Eliminar cuenta</button>
             </article>
+          </section>
+        )}
 
-            <article className="activity-section">
-              <div className="section-heading"><div><p className="eyebrow">ACTIVIDAD</p><h2>Movimientos recientes</h2></div></div>
-              {movements.length === 0 ? (
-                <div className="activity-empty">No hay movimientos registrados todavía.</div>
-              ) : (
-                <div className="movement-list">
-                  {movements.map((movement) => (
-                    <div className="movement" key={movement.id}>
-                      <span className={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'movement-icon outgoing' : 'movement-icon'}>
-                        <Icon name={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'arrow-up' : 'arrow-down'} />
-                      </span>
-                      <div><strong>{movement.tipo.replaceAll('_', ' ')}</strong><small>{formatDate(movement.created_at)}</small></div>
-                      <div className="movement-amount"><strong>{movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? '-' : '+'}{formatCurrency(movement.monto, hideBalances)}</strong><small>Saldo {formatCurrency(movement.saldo_nuevo, hideBalances)}</small></div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
+        {activeView === 'activity' && (
+          <section className="activity-section">
+            <div className="section-heading">
+              <div><p className="eyebrow">ACTIVIDAD DE LA CUENTA</p><h2>{selectedAccount?.titular ?? 'Movimientos recientes'}</h2></div>
+            </div>
+            {loading && accounts.length === 0 ? (
+              <div className="empty-state"><span className="spinner" />Cargando actividad...</div>
+            ) : !selectedAccount ? (
+              <div className="empty-state"><div className="empty-icon"><Icon name="wallet" /></div><h3>No tienes cuentas todavía</h3><p>Crea una cuenta para consultar su actividad.</p><button className="primary-button compact" type="button" onClick={() => navigateToView('accounts')}><Icon name="accounts" />Ir a cuentas</button></div>
+            ) : movements.length === 0 ? (
+              <div className="activity-empty">No hay movimientos registrados todavía.</div>
+            ) : (
+              <div className="movement-list">
+                {movements.map((movement) => (
+                  <div className="movement" key={movement.id}>
+                    <span className={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'movement-icon outgoing' : 'movement-icon'}>
+                      <Icon name={movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? 'arrow-up' : 'arrow-down'} />
+                    </span>
+                    <div><strong>{movement.tipo.replaceAll('_', ' ')}</strong><small>{formatDate(movement.created_at)}</small></div>
+                    <div className="movement-amount"><strong>{movement.tipo.includes('RETIRO') || movement.tipo.includes('ENVIADA') ? '-' : '+'}{formatCurrency(movement.monto, hideBalances)}</strong><small>Saldo {formatCurrency(movement.saldo_nuevo, hideBalances)}</small></div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
           </>
