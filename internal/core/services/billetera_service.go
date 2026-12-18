@@ -74,11 +74,13 @@ func (s *billeteraService) Depositar(cuentaID string, monto float64) (*domain.Tr
 	if err != nil {
 		return nil, err
 	}
+	saldoAnterior := cuenta.Saldo
 
 	// B. Le ordena a la cuenta ejecutar su regla de dominio
 	if err := cuenta.Depositar(monto); err != nil {
 		return nil, err
 	}
+	saldoNuevo := cuenta.Saldo
 
 	// C. Guarda el nuevo saldo en el repositorio
 	if err := s.cuentaRepo.Actualizar(cuenta); err != nil {
@@ -100,6 +102,16 @@ func (s *billeteraService) Depositar(cuentaID string, monto float64) (*domain.Tr
 		return nil, err
 	}
 
+	if err := s.movimientoRepo.Registrar(context.Background(), nil, &domain.Movimiento{
+		CuentaID:      cuentaID,
+		Tipo:          domain.TipoDeposito,
+		Monto:         monto,
+		SaldoAnterior: saldoAnterior,
+		SaldoNuevo:    saldoNuevo,
+	}); err != nil {
+		return nil, fmt.Errorf("error al registrar movimiento de depósito: %w", err)
+	}
+
 	return transaccion, nil
 }
 func (s *billeteraService) Retirar(cuentaID string, monto float64) (*domain.Transaccion, error) {
@@ -108,11 +120,13 @@ func (s *billeteraService) Retirar(cuentaID string, monto float64) (*domain.Tran
 	if err != nil {
 		return nil, err
 	}
+	saldoAnterior := cuenta.Saldo
 
 	// B. Ejecutar la regla de retiro del dominio (valida si hay saldo suficiente)
 	if err := cuenta.Retirar(monto); err != nil {
 		return nil, err
 	}
+	saldoNuevo := cuenta.Saldo
 
 	// C. Guardar el nuevo saldo en el repositorio
 	if err := s.cuentaRepo.Actualizar(cuenta); err != nil {
@@ -131,6 +145,16 @@ func (s *billeteraService) Retirar(cuentaID string, monto float64) (*domain.Tran
 	// E. Guardar en auditoría
 	if err := s.transaccionRepo.Guardar(transaccion); err != nil {
 		return nil, err
+	}
+
+	if err := s.movimientoRepo.Registrar(context.Background(), nil, &domain.Movimiento{
+		CuentaID:      cuentaID,
+		Tipo:          domain.TipoRetiro,
+		Monto:         monto,
+		SaldoAnterior: saldoAnterior,
+		SaldoNuevo:    saldoNuevo,
+	}); err != nil {
+		return nil, fmt.Errorf("error al registrar movimiento de retiro: %w", err)
 	}
 
 	return transaccion, nil
@@ -184,7 +208,7 @@ func (s *billeteraService) Transferir(origenID, destinoID string, monto float64)
 	ctx := context.Background()
 	if err := s.movimientoRepo.Registrar(ctx, nil, &domain.Movimiento{
 		CuentaID:      origenID,
-		Tipo:          "TRANSFERENCIA_ENVIO",
+		Tipo:          domain.TipoTransferenciaEnviada,
 		Monto:         monto,
 		SaldoAnterior: saldoAnteriorOrigen,
 		SaldoNuevo:    saldoNuevoOrigen,

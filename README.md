@@ -43,6 +43,7 @@ El sistema aísla completamente la lógica del negocio de los frameworks web, me
 
 ### 1. Ledger y Movimientos Financieros
 - **Auditoría de Cuentas:** Cada depósito, retiro o transferencia registra de forma automática su respectivo movimiento en la tabla `movimientos`.
+- **Actividad en la interfaz:** El historial de cada cuenta muestra depósitos, retiros y transferencias, con el monto y el saldo resultante.
 - **Paginación y Filtros:** El endpoint de movimientos (`GET /api/v1/cuentas/{id}/movimientos`) soporta parámetros de consulta para paginación (`limit`, `page`) y rangos de fecha (`fecha_inicio`, `fecha_fin`).
 
 ## ⚡ Arquitectura Dirigida por Eventos (Async Worker)
@@ -125,6 +126,18 @@ La interfaz se encuentra en `frontend/` y está desarrollada con React, TypeScri
 - **Swagger:** `http://localhost:8090/swagger/index.html`
 
 El frontend se sirve desde el puerto `5175` para evitar conflictos con Grafana, que utiliza el puerto `3000`.
+
+### Ver depósitos y retiros en Actividad
+
+Después de actualizar el código, reconstruye y reinicia el contenedor de la API:
+
+```bash
+docker compose up -d --build goallet-api
+```
+
+Abre o recarga `http://localhost:5175`, inicia sesión, selecciona una cuenta y realiza un depósito o retiro. El movimiento aparecerá en la sección **Actividad** de esa cuenta. No es necesario reconstruir el frontend para este cambio.
+
+Los depósitos y retiros realizados antes de esta actualización no se agregan automáticamente al historial; solo se mostrarán las operaciones nuevas.
 
 ---
 

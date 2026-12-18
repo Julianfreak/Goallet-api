@@ -585,6 +585,43 @@ func TestRetirar_CoberturaFinal(t *testing.T) {
 	})
 }
 
+func TestDepositarYRetirar_RegistranMovimientos(t *testing.T) {
+	mockCuenta := NewMockCuentaRepo()
+	mockCuenta.cuentas["cta-deposito"] = &domain.Cuenta{ID: "cta-deposito", Saldo: 100}
+	mockCuenta.cuentas["cta-retiro"] = &domain.Cuenta{ID: "cta-retiro", Saldo: 500}
+	mockMovimiento := NewMockMovimientoRepo()
+	service := services.NewBilleteraService(
+		mockCuenta,
+		NewMockTxRepo(),
+		mockMovimiento,
+		new(MockEventPublisher),
+		NewMockAuditRepo(),
+	)
+
+	if _, err := service.Depositar("cta-deposito", 50); err != nil {
+		t.Fatalf("no se esperaba error al depositar: %v", err)
+	}
+	if _, err := service.Retirar("cta-retiro", 150); err != nil {
+		t.Fatalf("no se esperaba error al retirar: %v", err)
+	}
+
+	if len(mockMovimiento.movimientos) != 2 {
+		t.Fatalf("se esperaban 2 movimientos, se obtuvieron %d", len(mockMovimiento.movimientos))
+	}
+
+	deposito := mockMovimiento.movimientos[0]
+	if deposito.CuentaID != "cta-deposito" || deposito.Tipo != domain.TipoDeposito ||
+		deposito.Monto != 50 || deposito.SaldoAnterior != 100 || deposito.SaldoNuevo != 150 {
+		t.Errorf("movimiento de depósito incorrecto: %+v", deposito)
+	}
+
+	retiro := mockMovimiento.movimientos[1]
+	if retiro.CuentaID != "cta-retiro" || retiro.Tipo != domain.TipoRetiro ||
+		retiro.Monto != 150 || retiro.SaldoAnterior != 500 || retiro.SaldoNuevo != 350 {
+		t.Errorf("movimiento de retiro incorrecto: %+v", retiro)
+	}
+}
+
 // ==========================================================
 // 9. TEST: Cubrir los return nil, err restantes
 // ==========================================================
