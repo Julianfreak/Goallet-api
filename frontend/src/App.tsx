@@ -10,6 +10,7 @@ type ActiveView = 'summary' | 'accounts' | 'activity' | 'settings'
 
 const TOKEN_KEY = 'goallet_token'
 const HIDE_BALANCES_KEY = 'goallet_hide_balances'
+const DARK_MODE_KEY = 'goallet_dark_mode'
 
 function formatCurrency(value: number, hidden = false) {
   if (hidden) return '••••••'
@@ -42,6 +43,17 @@ function App() {
   const [hideBalances, setHideBalances] = useState(
     () => localStorage.getItem(HIDE_BALANCES_KEY) === 'true',
   )
+  const [darkMode, setDarkMode] = useState(
+    () => localStorage.getItem(DARK_MODE_KEY) === 'true',
+  )
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      'content',
+      darkMode ? '#101916' : '#073f31',
+    )
+  }, [darkMode])
 
   useEffect(() => {
     if (window.location.pathname === '/auth/callback') {
@@ -306,6 +318,19 @@ function App() {
                     localStorage.setItem(HIDE_BALANCES_KEY, String(checked))
                   }}
                   aria-label="Ocultar saldos"
+                />
+              </label>
+              <label className="settings-option">
+                <span><strong>Modo oscuro</strong><small>Usa una apariencia oscura en toda la aplicación.</small><small>La preferencia se guarda en este dispositivo.</small></span>
+                <input
+                  type="checkbox"
+                  checked={darkMode}
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked
+                    setDarkMode(checked)
+                    localStorage.setItem(DARK_MODE_KEY, String(checked))
+                  }}
+                  aria-label="Activar modo oscuro"
                 />
               </label>
             </article>

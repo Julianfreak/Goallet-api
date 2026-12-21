@@ -138,6 +138,7 @@ button { cursor: pointer; }
 .settings-option strong { color:var(--ink); }
 .settings-option small { color:var(--muted); line-height:1.5; }
 .settings-option input { width:20px; height:20px; accent-color:var(--green); flex:none; }
+.settings-option + .settings-option { margin-top:20px; padding-top:20px; border-top:1px solid var(--line); }
 
 .modal-backdrop { position:fixed; inset:0; z-index:50; display:grid; place-items:center; padding:20px; background:rgba(5,26,21,.64); backdrop-filter:blur(6px); }
 .modal { position:relative; width:min(470px,100%); padding:34px; border-radius:24px; background:white; box-shadow:0 30px 90px rgba(0,0,0,.24); }
@@ -157,6 +158,110 @@ button { cursor: pointer; }
 .toast { position:fixed; right:28px; bottom:28px; z-index:60; display:flex; align-items:center; gap:11px; padding:14px 18px; border-radius:14px; color:white; background:#172620; box-shadow:0 14px 40px rgba(0,0,0,.24); }
 .toast span { width:24px; height:24px; display:grid; place-items:center; border-radius:50%; color:var(--green-dark); background:var(--lime); }
 .toast svg { width:15px; }
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #e7eee9;
+  --muted: #a0ada5;
+  --line: #303c35;
+  --surface: #1b2620;
+  --canvas: #101916;
+  --green: #64bd98;
+  --green-dark: #073f31;
+  --soft-green: #263b30;
+  --danger: #ff8a80;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+:root[data-theme='dark'] .login-panel,
+:root[data-theme='dark'] .login-card,
+:root[data-theme='dark'] .settings-card,
+:root[data-theme='dark'] .summary-card:not(.balance-card),
+:root[data-theme='dark'] .account-card,
+:root[data-theme='dark'] .detail-card,
+:root[data-theme='dark'] .activity-section,
+:root[data-theme='dark'] .empty-state,
+:root[data-theme='dark'] .modal,
+:root[data-theme='dark'] .google-button {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+:root[data-theme='dark'] .login-card h2,
+:root[data-theme='dark'] .topbar h1,
+:root[data-theme='dark'] .section-heading h2,
+:root[data-theme='dark'] .detail-header h2,
+:root[data-theme='dark'] .account-card,
+:root[data-theme='dark'] .detail-card,
+:root[data-theme='dark'] .movement strong,
+:root[data-theme='dark'] .quick-actions button,
+:root[data-theme='dark'] .modal h2,
+:root[data-theme='dark'] .settings-option strong {
+  color: var(--ink);
+}
+
+:root[data-theme='dark'] .login-panel,
+:root[data-theme='dark'] .app-shell,
+:root[data-theme='dark'] .empty-state,
+:root[data-theme='dark'] .detail-balance {
+  background: var(--canvas);
+}
+
+:root[data-theme='dark'] .login-card > p:not(.eyebrow),
+:root[data-theme='dark'] .summary-card span,
+:root[data-theme='dark'] .summary-card small,
+:root[data-theme='dark'] .account-name,
+:root[data-theme='dark'] .account-card small,
+:root[data-theme='dark'] .account-id,
+:root[data-theme='dark'] .detail-balance span,
+:root[data-theme='dark'] .movement small,
+:root[data-theme='dark'] .quick-actions button small,
+:root[data-theme='dark'] .modal p,
+:root[data-theme='dark'] .modal label,
+:root[data-theme='dark'] .settings-option small,
+:root[data-theme='dark'] .activity-empty {
+  color: var(--muted);
+}
+
+:root[data-theme='dark'] .login-card form input,
+:root[data-theme='dark'] .modal input,
+:root[data-theme='dark'] .quick-actions button {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+:root[data-theme='dark'] .login-card form input::placeholder,
+:root[data-theme='dark'] .modal input::placeholder {
+  color: #839188;
+}
+
+:root[data-theme='dark'] .account-status,
+:root[data-theme='dark'] .detail-balance,
+:root[data-theme='dark'] .modal-close,
+:root[data-theme='dark'] .secondary-button {
+  color: var(--muted);
+  background: #26332c;
+}
+
+:root[data-theme='dark'] .account-card:hover,
+:root[data-theme='dark'] .account-card.selected,
+:root[data-theme='dark'] .quick-actions button:hover {
+  border-color: #527461;
+  background: #202e26;
+}
+
+:root[data-theme='dark'] .alert {
+  color: #ffb4ab;
+  border-color: #653b36;
+  background: #321f1d;
+}
+
+:root[data-theme='dark'] .text-button,
+:root[data-theme='dark'] .delete-link {
+  color: var(--green);
+}
 
 @media (max-width: 1050px) {
   .summary-grid { grid-template-columns:1fr 1fr; }
