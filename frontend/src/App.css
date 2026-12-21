@@ -133,12 +133,16 @@ button { cursor: pointer; }
 .activity-empty { padding:38px 0; color:var(--muted); text-align:center; }
 .settings-page { max-width:760px; }
 .settings-card { padding:24px; border:1px solid var(--line); border-radius:20px; background:white; }
-.settings-option { display:flex; align-items:center; justify-content:space-between; gap:24px; cursor:pointer; }
+.settings-option { display:flex; align-items:center; justify-content:space-between; gap:24px; }
+label.settings-option { cursor:pointer; }
 .settings-option span { display:grid; gap:6px; }
 .settings-option strong { color:var(--ink); }
 .settings-option small { color:var(--muted); line-height:1.5; }
 .settings-option input { width:20px; height:20px; accent-color:var(--green); flex:none; }
 .settings-option + .settings-option { margin-top:20px; padding-top:20px; border-top:1px solid var(--line); }
+.session-security-card { margin-top:16px; }
+.settings-readonly { cursor:default; }
+.session-timeout-badge { padding:6px 10px; border-radius:20px; color:var(--green); background:var(--soft-green); font-size:.75rem; font-weight:800; white-space:nowrap; }
 
 .modal-backdrop { position:fixed; inset:0; z-index:50; display:grid; place-items:center; padding:20px; background:rgba(5,26,21,.64); backdrop-filter:blur(6px); }
 .modal { position:relative; width:min(470px,100%); padding:34px; border-radius:24px; background:white; box-shadow:0 30px 90px rgba(0,0,0,.24); }

@@ -14,7 +14,7 @@ func TestNewRouterKeepsPublicAndProtectedRoutes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := handlers.NewRouter(nil, nil, func(c *gin.Context) {
 		c.Next()
-	})
+	}, nil)
 
 	tests := []struct {
 		name       string
@@ -25,6 +25,8 @@ func TestNewRouterKeepsPublicAndProtectedRoutes(t *testing.T) {
 		{name: "public health check", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 		{name: "public token endpoint", method: http.MethodPost, path: "/api/v1/auth/token", wantStatus: http.StatusBadRequest},
 		{name: "google login endpoint is public", method: http.MethodGet, path: "/api/v1/auth/google/login", wantStatus: http.StatusServiceUnavailable},
+		{name: "activity endpoint requires authentication", method: http.MethodPost, path: "/api/v1/auth/activity", wantStatus: http.StatusUnauthorized},
+		{name: "logout endpoint requires authentication", method: http.MethodPost, path: "/api/v1/auth/logout", wantStatus: http.StatusUnauthorized},
 		{name: "account endpoint requires authentication", method: http.MethodGet, path: "/api/v1/cuentas", wantStatus: http.StatusUnauthorized},
 	}
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"goallet-api/internal/adapters/handlers/middleware"
+	"goallet-api/internal/core/ports"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -21,6 +22,7 @@ import (
 )
 
 const googleOAuthStateCookie = "google_oauth_state"
+const accessTokenLifetime = 24 * time.Hour
 
 type GoogleAuthConfig struct {
 	ClientID     string
@@ -57,6 +59,7 @@ func (c GoogleAuthConfig) Validate() error {
 
 type AuthHandler struct {
 	googleConfig  GoogleAuthConfig
+	sessions      ports.AuthSessionRepository
 	oauthConfig   *oauth2.Config
 	exchangeCode  func(context.Context, string) (*oauth2.Token, error)
 	validateToken func(context.Context, string, string) (*idtoken.Payload, error)
@@ -64,7 +67,7 @@ type AuthHandler struct {
 	password      string
 }
 
-func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
+func NewAuthHandler(sessions ports.AuthSessionRepository, configs ...GoogleAuthConfig) *AuthHandler {
 	config := GoogleAuthConfig{}
 	if len(configs) > 0 {
 		config = configs[0]
@@ -80,6 +83,7 @@ func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
 
 	return &AuthHandler{
 		googleConfig: config,
+		sessions:     sessions,
 		oauthConfig:  oauthConfig,
 		exchangeCode: func(ctx context.Context, code string) (*oauth2.Token, error) {
 			return oauthConfig.Exchange(ctx, code)
@@ -90,9 +94,49 @@ func NewAuthHandler(configs ...GoogleAuthConfig) *AuthHandler {
 	}
 }
 
+// RegistrarActividad godoc
+// @Summary      Registrar actividad de la sesión actual
+// @Tags         Autenticación
+// @Security     BearerAuth
+// @Success      204
+// @Failure      401  {object}  map[string]string
+// @Router       /auth/activity [post]
+func (h *AuthHandler) RegistrarActividad(c *gin.Context) {
+	c.Status(http.StatusNoContent)
+}
+
+// CerrarSesion godoc
+// @Summary      Revocar la sesión actual
+// @Tags         Autenticación
+// @Security     BearerAuth
+// @Success      204
+// @Failure      500  {object}  map[string]string
+// @Router       /auth/logout [post]
+func (h *AuthHandler) CerrarSesion(c *gin.Context) {
+	sessionID, ok := c.Get("session_id")
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "sesión de autenticación inválida"})
+		return
+	}
+
+	id, ok := sessionID.(string)
+	if !ok || id == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "sesión de autenticación inválida"})
+		return
+	}
+
+	if err := h.sessions.Revoke(c.Request.Context(), id); err != nil {
+		slog.Error("No se pudo revocar la sesión", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "no se pudo cerrar la sesión"})
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
 // GenerarToken godoc
 // @Summary      Generar token JWT de acceso
-// @Description  Emite un token JWT con firmado HMAC-SHA256 válido por 24 horas para consumir los endpoints protegidos.
+// @Description  Emite un token JWT firmado con HMAC-SHA256, válido por 24 horas y revocado tras 5 minutos sin actividad.
 // @Tags         Autenticación
 // @Accept       json
 // @Produce      json
@@ -240,10 +284,26 @@ func generateOAuthState() (string, error) {
 }
 
 func (h *AuthHandler) respondWithJWT(c *gin.Context, subject string, extraClaims map[string]any, frontendURL string) {
+	if h.sessions == nil {
+		slog.Error("No se configuró el repositorio de sesiones")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "no se pudo crear la sesión"})
+		return
+	}
+
+	sessionID, err := generateSessionID()
+	if err != nil {
+		slog.Error("No se pudo generar el identificador de sesión", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "no se pudo crear la sesión"})
+		return
+	}
+
+	issuedAt := time.Now()
+	expiresAt := issuedAt.Add(accessTokenLifetime)
 	claims := jwt.MapClaims{
 		"sub": subject,
-		"exp": time.Now().Add(time.Hour * 24).Unix(), // Expira en 24 horas
-		"iat": time.Now().Unix(),
+		"jti": sessionID,
+		"exp": expiresAt.Unix(),
+		"iat": issuedAt.Unix(),
 	}
 	for key, value := range extraClaims {
 		claims[key] = value
@@ -253,6 +313,12 @@ func (h *AuthHandler) respondWithJWT(c *gin.Context, subject string, extraClaims
 	tokenString, err := token.SignedString(middleware.JwtSecret)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "no se pudo generar el token de acceso"})
+		return
+	}
+
+	if err := h.sessions.Create(c.Request.Context(), sessionID, expiresAt); err != nil {
+		slog.Error("No se pudo guardar la sesión de autenticación", "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "no se pudo crear la sesión"})
 		return
 	}
 
@@ -266,4 +332,12 @@ func (h *AuthHandler) respondWithJWT(c *gin.Context, subject string, extraClaims
 		"tipo":  "Bearer",
 		"exp":   "24 horas",
 	})
+}
+
+func generateSessionID() (string, error) {
+	bytes := make([]byte, 32)
+	if _, err := rand.Read(bytes); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(bytes), nil
 }

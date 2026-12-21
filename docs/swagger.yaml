@@ -150,6 +150,22 @@ paths:
       summary: Consultar historial de transacciones (Ledger)
       tags:
       - Movimientos
+  /auth/activity:
+    post:
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Registrar actividad de la sesión actual
+      tags:
+      - Autenticación
   /auth/google/callback:
     get:
       description: Valida el código OAuth 2.0 y emite el JWT interno de Goallet.
@@ -206,12 +222,28 @@ paths:
       summary: Iniciar autenticación con Google
       tags:
       - Autenticación
+  /auth/logout:
+    post:
+      responses:
+        "204":
+          description: No Content
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Revocar la sesión actual
+      tags:
+      - Autenticación
   /auth/token:
     post:
       consumes:
       - application/json
-      description: Emite un token JWT con firmado HMAC-SHA256 válido por 24 horas
-        para consumir los endpoints protegidos.
+      description: Emite un token JWT firmado con HMAC-SHA256, válido por 24 horas
+        y revocado tras 5 minutos sin actividad.
       produces:
       - application/json
       responses:

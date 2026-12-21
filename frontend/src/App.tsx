@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { apiRequest } from './api'
+import { ApiError, apiRequest } from './api'
 import type { AuthResponse, Cuenta, Movimiento } from './api'
 import { Icon } from './icons'
 import './App.css'
@@ -9,6 +9,9 @@ type ModalMode = 'create' | 'deposit' | 'withdraw' | 'transfer' | 'edit' | 'dele
 type ActiveView = 'summary' | 'accounts' | 'activity' | 'settings'
 
 const TOKEN_KEY = 'goallet_token'
+const LAST_ACTIVITY_KEY = 'goallet_last_activity'
+const SESSION_HEARTBEAT_INTERVAL_MS = 30_000
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 const HIDE_BALANCES_KEY = 'goallet_hide_balances'
 const DARK_MODE_KEY = 'goallet_dark_mode'
 
@@ -47,6 +50,31 @@ function App() {
     () => localStorage.getItem(DARK_MODE_KEY) === 'true',
   )
 
+  const logout = useCallback(() => {
+    const activeToken = localStorage.getItem(TOKEN_KEY)
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(LAST_ACTIVITY_KEY)
+    setToken('')
+    setAccounts([])
+    setMovements([])
+    setSelectedId('')
+    if (activeToken) {
+      void apiRequest<null>('/auth/logout', activeToken, { method: 'POST' }).catch((requestError) => {
+        if (requestError instanceof ApiError && requestError.status === 401) return
+        if (!localStorage.getItem(TOKEN_KEY)) {
+          setError('No se pudo confirmar el cierre de sesión en el servidor.')
+        }
+      })
+    }
+  }, [])
+
+  function handleUnauthorized(requestError: unknown) {
+    if (!(requestError instanceof ApiError) || requestError.status !== 401) return false
+    logout()
+    setError('La sesión expiró o fue revocada. Inicia sesión nuevamente.')
+    return true
+  }
+
   useEffect(() => {
     document.documentElement.dataset.theme = darkMode ? 'dark' : 'light'
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
@@ -68,6 +96,84 @@ function App() {
       window.history.replaceState({}, '', '/')
     }
   }, [])
+
+  useEffect(() => {
+    if (!token) return
+
+    let timeoutId = 0
+    let lastActivityRecordedAt = 0
+    const getLastActivity = () => {
+      const storedActivity = localStorage.getItem(LAST_ACTIVITY_KEY)
+      const timestamp = storedActivity === null ? Date.now() : Number(storedActivity)
+      return Number.isFinite(timestamp) ? timestamp : Date.now()
+    }
+    const scheduleLogout = () => {
+      window.clearTimeout(timeoutId)
+      const remaining = IDLE_TIMEOUT_MS - (Date.now() - getLastActivity())
+      if (remaining <= 0) {
+        logout()
+        setError('Tu sesión se cerró tras 5 minutos de inactividad. Inicia sesión para continuar.')
+        return
+      }
+      timeoutId = window.setTimeout(scheduleLogout, remaining)
+    }
+    const recordActivity = () => {
+      const now = Date.now()
+      if (now - lastActivityRecordedAt < 1000) return
+      lastActivityRecordedAt = now
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now))
+      scheduleLogout()
+    }
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === LAST_ACTIVITY_KEY) {
+        scheduleLogout()
+      } else if (event.key === TOKEN_KEY && event.newValue === null) {
+        logout()
+        setError('La sesión se cerró en otra pestaña.')
+      }
+    }
+    const sendHeartbeat = async () => {
+      const lastActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY))
+      if (!Number.isFinite(lastActivity) ||
+        Date.now() - lastActivity > SESSION_HEARTBEAT_INTERVAL_MS + 5_000) return
+
+      try {
+        await apiRequest<null>('/auth/activity', token, { method: 'POST' })
+      } catch (requestError) {
+        if (requestError instanceof ApiError && requestError.status === 401) {
+          logout()
+          setError('La sesión expiró o fue revocada. Inicia sesión nuevamente.')
+          return
+        }
+        setError(requestError instanceof Error ? requestError.message : 'No se pudo validar la sesión.')
+      }
+    }
+
+    if (localStorage.getItem(LAST_ACTIVITY_KEY) === null) {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
+    }
+    scheduleLogout()
+    const heartbeatInterval = window.setInterval(() => {
+      void sendHeartbeat()
+    }, SESSION_HEARTBEAT_INTERVAL_MS)
+    window.addEventListener('pointerdown', recordActivity)
+    window.addEventListener('pointermove', recordActivity, { passive: true })
+    window.addEventListener('touchstart', recordActivity, { passive: true })
+    window.addEventListener('keydown', recordActivity)
+    window.addEventListener('scroll', recordActivity, { passive: true })
+    window.addEventListener('storage', handleStorage)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      window.clearInterval(heartbeatInterval)
+      window.removeEventListener('pointerdown', recordActivity)
+      window.removeEventListener('pointermove', recordActivity)
+      window.removeEventListener('touchstart', recordActivity)
+      window.removeEventListener('keydown', recordActivity)
+      window.removeEventListener('scroll', recordActivity)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [token, logout])
 
   useEffect(() => {
     if (!token) return
@@ -104,10 +210,7 @@ function App() {
       setSelectedId((current) => current || data[0]?.id || '')
     } catch (requestError) {
       const message = requestError instanceof Error ? requestError.message : 'No se pudieron cargar las cuentas.'
-      if (message.toLowerCase().includes('token') || message.toLowerCase().includes('autorización')) {
-        logout()
-      }
-      setError(message)
+      if (!handleUnauthorized(requestError)) setError(message)
     } finally {
       setLoading(false)
     }
@@ -120,8 +223,9 @@ function App() {
         token,
       )
       setMovements(data.data)
-    } catch {
+    } catch (requestError) {
       setMovements([])
+      handleUnauthorized(requestError)
     }
   }
 
@@ -149,14 +253,6 @@ function App() {
 
   function loginWithGoogle() {
     window.location.assign('/api/v1/auth/google/login')
-  }
-
-  function logout() {
-    localStorage.removeItem(TOKEN_KEY)
-    setToken('')
-    setAccounts([])
-    setMovements([])
-    setSelectedId('')
   }
 
   function navigateToView(view: ActiveView) {
@@ -212,7 +308,9 @@ function App() {
       await loadAccounts()
       if (selectedId) await loadMovements(selectedId)
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'No se pudo completar la operación.')
+      if (!handleUnauthorized(requestError)) {
+        setError(requestError instanceof Error ? requestError.message : 'No se pudo completar la operación.')
+      }
     } finally {
       setLoading(false)
     }
@@ -229,7 +327,9 @@ function App() {
       setSelectedId('')
       await loadAccounts()
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'No se pudo eliminar la cuenta.')
+      if (!handleUnauthorized(requestError)) {
+        setError(requestError instanceof Error ? requestError.message : 'No se pudo eliminar la cuenta.')
+      }
     } finally {
       setLoading(false)
     }
@@ -304,7 +404,7 @@ function App() {
         {activeView === 'settings' ? (
           <section className="settings-page">
             <div className="section-heading">
-              <div><p className="eyebrow">PREFERENCIAS</p><h2>Configuración de privacidad</h2></div>
+              <div><p className="eyebrow">PREFERENCIAS</p><h2>Privacidad y seguridad</h2></div>
             </div>
             <article className="settings-card">
               <label className="settings-option">
@@ -333,6 +433,12 @@ function App() {
                   aria-label="Activar modo oscuro"
                 />
               </label>
+            </article>
+            <article className="settings-card session-security-card">
+              <div className="settings-option settings-readonly">
+                <span><strong>Cierre automático por inactividad</strong><small>La sesión se cierra después de 5 minutos sin actividad.</small></span>
+                <span className="session-timeout-badge">5 min</span>
+              </div>
             </article>
           </section>
         ) : (

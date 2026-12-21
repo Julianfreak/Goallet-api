@@ -133,6 +133,7 @@ func main() {
 	cuentaRepo := storage.NewPostgresCuentaStorage(dbPool)
 	transaccionRepo := storage.NewPostgresTransaccionStorage(dbPool)
 	movimientoRepo := storage.NewMovimientoRepositoryPostgres(dbPool)
+	authSessionRepo := storage.NewPostgresAuthSessionRepository(dbPool)
 
 	// Inyectamos ambos repositorios en el Servicio (Núcleo)
 	billeteraService := services.NewBilleteraService(cuentaRepo, transaccionRepo, movimientoRepo, eventPublisher, auditRepo)
@@ -161,6 +162,7 @@ func main() {
 		billeteraService,
 		dbPool,
 		middleware.IdempotencyMiddleware(dbPool),
+		authSessionRepo,
 		googleAuthConfig,
 	)
 

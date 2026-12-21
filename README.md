@@ -28,7 +28,7 @@ El sistema aísla completamente la lógica del negocio de los frameworks web, me
 - **Lenguaje:** Go 1.27+
 - **Recolector de basura:** Green Tea GC, habilitado por defecto desde Go 1.26 y activo en Go 1.27; no requiere configuración adicional ni `GOEXPERIMENT`.
 - **Framework Web:** Gin Gonic v1.10+
-- **Seguridad:** Autenticación y autorización basada en **JSON Web Tokens (JWT)** con firmados HMAC-SHA256 (`github.com/golang-jwt/jwt/v5`).
+- **Seguridad:** JWT firmados con HMAC-SHA256, sesiones revocables persistidas en PostgreSQL y cierre por inactividad aplicado por el servidor.
 - **Base de Datos:** PostgreSQL 16+ con driver de alto rendimiento `pgx/v5`.
 - **Diseño:** Arquitectura Hexagonal y Domain-Driven Design (DDD).
 - **Consistencia ACID y Concurrencia Segura:** Uso de transacciones explícitas con **bloqueos a nivel de fila (`SELECT ... FOR UPDATE`)** para prevenir condiciones de carrera (*race conditions*) y dobles gastos bajo alta concurrencia.
@@ -88,6 +88,14 @@ El proyecto incluye un entorno completamente contenerizado para la API, la inter
 ### Inicialización de la Base de Datos
 Las migraciones SQL se ejecutan automáticamente de forma nativa la primera vez que se crea el contenedor de PostgreSQL gracias al mapeo en `/docker-entrypoint-initdb.d/`.
 
+Para una base ya inicializada, ejecuta las migraciones nuevas manualmente antes de actualizar la API:
+
+```bash
+docker compose exec -T postgres psql -U goallet_user -d goallet_db < migrations/000002_auth_sessions.sql
+```
+
+En otros entornos, aplica el archivo `migrations/000002_auth_sessions.sql` con el cliente PostgreSQL correspondiente. La API requiere esta tabla para emitir y validar sesiones.
+
 ### ⚠️ Advertencia Importante sobre Volúmenes
 Para detener los servicios conservando tus cuentas, transacciones y datos de prueba, utiliza siempre:
 \`\`\`bash
@@ -117,6 +125,7 @@ La interfaz se encuentra en `frontend/` y está desarrollada con React, TypeScri
 - Depósitos, retiros y transferencias con clave de idempotencia.
 - Consulta del historial de movimientos.
 - Configuración de privacidad para ocultar saldos y activar el modo oscuro, guardada en el dispositivo.
+- Cierre de sesión tras 5 minutos de inactividad, validado en PostgreSQL con sesiones revocables; requiere autenticarse nuevamente.
 - Favicon personalizado con la identidad visual de Goallet.
 - Estados de carga, mensajes de error y confirmaciones visuales.
 
@@ -274,6 +283,8 @@ go test -v -tags=integration ./internal/adapters/storage/...
 | --- | --- | --- | --- |
 | **GET** | `/health` | **Público** | Comprobación de estado del servicio (liveness/readiness para ALB) |
 | **POST** | `/api/v1/auth/token` | **Público** | Valida usuario/contraseña y emite un token JWT válido por 24 horas |
+| **POST** | `/api/v1/auth/activity` | **Protegido** | Mantiene activa la sesión mientras el usuario interactúa con la interfaz |
+| **POST** | `/api/v1/auth/logout` | **Protegido** | Revoca la sesión actual en PostgreSQL |
 | **POST** | `/api/v1/cuentas` | **Protegido** | Crea una nueva cuenta bancaria |
 | **GET** | `/api/v1/cuentas` | **Protegido** | Lista todas las cuentas registradas |
 | **GET** | `/api/v1/cuentas/:id` | **Protegido** | Consulta los detalles y saldo de una cuenta por ID |

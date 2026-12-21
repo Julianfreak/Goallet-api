@@ -13,7 +13,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idempotency gin.HandlerFunc, authConfigs ...GoogleAuthConfig) *gin.Engine {
+func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idempotency gin.HandlerFunc, sessions ports.AuthSessionRepository, authConfigs ...GoogleAuthConfig) *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(jsonLoggerMiddleware())
@@ -24,7 +24,7 @@ func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idem
 	router.GET("/health", healthHandler.HealthCheck)
 
 	billeteraHandler := NewBilleteraHandler(service)
-	authHandler := NewAuthHandler(authConfigs...)
+	authHandler := NewAuthHandler(sessions, authConfigs...)
 
 	v1 := router.Group("/api/v1")
 	limiter := middleware.NewIPRateLimiter(rate.Limit(10), 20)
@@ -34,8 +34,13 @@ func NewRouter(service ports.BilleteraService, healthChecker HealthChecker, idem
 		v1.GET("/auth/google/login", authHandler.GoogleLogin)
 		v1.GET("/auth/google/callback", authHandler.GoogleCallback)
 
+		sesion := v1.Group("/auth")
+		sesion.Use(middleware.AuthMiddleware(sessions))
+		sesion.POST("/activity", authHandler.RegistrarActividad)
+		sesion.POST("/logout", authHandler.CerrarSesion)
+
 		protegidas := v1.Group("/cuentas")
-		protegidas.Use(middleware.AuthMiddleware())
+		protegidas.Use(middleware.AuthMiddleware(sessions))
 		{
 			protegidas.POST("", billeteraHandler.CrearCuenta)
 			protegidas.GET("", billeteraHandler.ListarCuentas)

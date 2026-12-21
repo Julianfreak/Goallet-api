@@ -27,6 +27,16 @@ type RequestOptions = {
   idempotent?: boolean
 }
 
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   token: string,
@@ -59,7 +69,7 @@ export async function apiRequest<T>(
       data && typeof data.error === 'string'
         ? data.error
         : `La solicitud terminó con estado ${response.status}`
-    throw new Error(message)
+    throw new ApiError(message, response.status)
   }
 
   return data as T

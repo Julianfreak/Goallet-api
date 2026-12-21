@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"goallet-api/internal/adapters/handlers/middleware"
 
@@ -17,9 +18,53 @@ import (
 	"google.golang.org/api/idtoken"
 )
 
+type testAuthSession struct {
+	expiresAt      time.Time
+	lastActivityAt time.Time
+	revoked        bool
+}
+
+type testAuthSessionRepository struct {
+	sessions map[string]testAuthSession
+}
+
+func newTestAuthSessionRepository() *testAuthSessionRepository {
+	return &testAuthSessionRepository{sessions: make(map[string]testAuthSession)}
+}
+
+func (r *testAuthSessionRepository) Create(_ context.Context, sessionID string, expiresAt time.Time) error {
+	r.sessions[sessionID] = testAuthSession{
+		expiresAt:      expiresAt,
+		lastActivityAt: time.Now(),
+	}
+	return nil
+}
+
+func (r *testAuthSessionRepository) Touch(_ context.Context, sessionID string, idleTimeout time.Duration) (bool, error) {
+	session, exists := r.sessions[sessionID]
+	if !exists || session.revoked || !session.expiresAt.After(time.Now()) ||
+		!session.lastActivityAt.After(time.Now().Add(-idleTimeout)) {
+		session.revoked = true
+		r.sessions[sessionID] = session
+		return false, nil
+	}
+	session.lastActivityAt = time.Now()
+	r.sessions[sessionID] = session
+	return true, nil
+}
+
+func (r *testAuthSessionRepository) Revoke(_ context.Context, sessionID string) error {
+	session, exists := r.sessions[sessionID]
+	if exists {
+		session.revoked = true
+		r.sessions[sessionID] = session
+	}
+	return nil
+}
+
 func TestGoogleLoginRedirectsWithStateCookie(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewAuthHandler(GoogleAuthConfig{
+	handler := NewAuthHandler(newTestAuthSessionRepository(), GoogleAuthConfig{
 		ClientID:     "google-client",
 		ClientSecret: "google-secret",
 		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
@@ -60,7 +105,8 @@ func TestGoogleLoginRedirectsWithStateCookie(t *testing.T) {
 
 func TestGenerarTokenWithCredentials(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewAuthHandler(GoogleAuthConfig{
+	sessions := newTestAuthSessionRepository()
+	handler := NewAuthHandler(sessions, GoogleAuthConfig{
 		Username: "admin",
 		Password: "secret",
 	})
@@ -79,12 +125,26 @@ func TestGenerarTokenWithCredentials(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("esperado status %d, obtenido %d: %s", http.StatusOK, response.Code, response.Body.String())
 	}
-	extractToken(t, response.Body.String())
+	tokenString := extractToken(t, response.Body.String())
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
+		return middleware.JwtSecret, nil
+	})
+	if err != nil || !token.Valid {
+		t.Fatalf("JWT interno inválido: %v", err)
+	}
+	claims := token.Claims.(jwt.MapClaims)
+	sessionID, ok := claims["jti"].(string)
+	if !ok || sessionID == "" {
+		t.Fatal("el JWT no contiene un identificador de sesión")
+	}
+	if _, exists := sessions.sessions[sessionID]; !exists {
+		t.Fatal("la sesión del JWT no fue persistida")
+	}
 }
 
 func TestGenerarTokenRejectsInvalidCredentials(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewAuthHandler(GoogleAuthConfig{
+	handler := NewAuthHandler(newTestAuthSessionRepository(), GoogleAuthConfig{
 		Username: "admin",
 		Password: "secret",
 	})
@@ -105,9 +165,37 @@ func TestGenerarTokenRejectsInvalidCredentials(t *testing.T) {
 	}
 }
 
+func TestCerrarSesionRevokesCurrentSession(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	sessions := newTestAuthSessionRepository()
+	handler := NewAuthHandler(sessions)
+	if err := sessions.Create(context.Background(), "session-to-revoke", time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("no se pudo crear sesión de prueba: %v", err)
+	}
+
+	response := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(response)
+	context.Request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	context.Set("session_id", "session-to-revoke")
+
+	handler.CerrarSesion(context)
+	context.Writer.WriteHeaderNow()
+
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("esperado status %d, obtenido %d", http.StatusNoContent, response.Code)
+	}
+	active, err := sessions.Touch(context.Request.Context(), "session-to-revoke", 5*time.Minute)
+	if err != nil {
+		t.Fatalf("no se pudo verificar la sesión: %v", err)
+	}
+	if active {
+		t.Fatal("la sesión debería haber sido revocada")
+	}
+}
+
 func TestGoogleCallbackIssuesInternalJWT(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewAuthHandler(GoogleAuthConfig{
+	handler := NewAuthHandler(newTestAuthSessionRepository(), GoogleAuthConfig{
 		ClientID:     "google-client",
 		ClientSecret: "google-secret",
 		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
@@ -158,7 +246,7 @@ func TestGoogleCallbackIssuesInternalJWT(t *testing.T) {
 
 func TestGoogleCallbackRejectsInvalidState(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewAuthHandler(GoogleAuthConfig{
+	handler := NewAuthHandler(newTestAuthSessionRepository(), GoogleAuthConfig{
 		ClientID:     "google-client",
 		ClientSecret: "google-secret",
 		RedirectURL:  "http://localhost/api/v1/auth/google/callback",
@@ -182,7 +270,7 @@ func TestGoogleCallbackRejectsInvalidState(t *testing.T) {
 
 func TestGoogleCallbackRedirectsToFrontend(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	handler := NewAuthHandler(GoogleAuthConfig{
+	handler := NewAuthHandler(newTestAuthSessionRepository(), GoogleAuthConfig{
 		ClientID:     "google-client",
 		ClientSecret: "google-secret",
 		RedirectURL:  "http://localhost/api/v1/auth/google/callback",

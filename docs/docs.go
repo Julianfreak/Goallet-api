@@ -83,6 +83,33 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/activity": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Autenticación"
+                ],
+                "summary": "Registrar actividad de la sesión actual",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/auth/google/callback": {
             "get": {
                 "description": "Valida el código OAuth 2.0 y emite el JWT interno de Goallet.",
@@ -168,6 +195,33 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/logout": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Autenticación"
+                ],
+                "summary": "Revocar la sesión actual",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/auth/token": {
             "post": {
                 "security": [
@@ -175,7 +229,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Emite un token JWT con firmado HMAC-SHA256 válido por 24 horas para consumir los endpoints protegidos.",
+                "description": "Emite un token JWT firmado con HMAC-SHA256, válido por 24 horas y revocado tras 5 minutos sin actividad.",
                 "consumes": [
                     "application/json"
                 ],
