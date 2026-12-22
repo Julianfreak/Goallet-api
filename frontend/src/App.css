@@ -85,6 +85,10 @@ button { cursor: pointer; }
 .summary-card small { color:#8b928d; }
 .section-heading { display:flex; align-items:end; justify-content:space-between; gap:20px; margin-bottom:20px; }
 .section-heading h2,.detail-header h2 { margin:0; font-size:1.45rem; letter-spacing:-.035em; }
+.statement-controls { display:flex; align-items:end; flex-wrap:wrap; gap:10px; }
+.statement-controls label { display:grid; gap:5px; color:var(--muted); font-size:.72rem; font-weight:700; }
+.statement-controls input,.statement-controls select { min-height:42px; max-width:190px; padding:0 10px; border:1px solid var(--line); border-radius:10px; color:var(--ink); background:var(--surface); }
+.statement-controls .primary-button { white-space:nowrap; }
 .primary-button.compact { min-height:42px; padding:0 16px; font-size:.85rem; }
 .account-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
 .account-card { position:relative; display:flex; flex-direction:column; align-items:flex-start; padding:22px; border:1px solid var(--line); border-radius:18px; color:var(--ink); background:white; text-align:left; transition:.2s ease; }
@@ -230,6 +234,8 @@ label.settings-option { cursor:pointer; }
 
 :root[data-theme='dark'] .login-card form input,
 :root[data-theme='dark'] .modal input,
+:root[data-theme='dark'] .statement-controls input,
+:root[data-theme='dark'] .statement-controls select,
 :root[data-theme='dark'] .quick-actions button {
   color: var(--ink);
   border-color: var(--line);
@@ -294,7 +300,12 @@ label.settings-option { cursor:pointer; }
   .balance-card { grid-column:auto; }
   .summary-card { min-height:130px; padding:22px; }
   .section-heading { align-items:center; }
+  .activity-section .section-heading { align-items:stretch; flex-direction:column; }
   .section-heading h2 { font-size:1.25rem; }
+  .statement-controls { width:100%; }
+  .statement-controls label { flex:1; }
+  .statement-controls input,.statement-controls select { width:100%; max-width:none; }
+  .statement-controls .primary-button { width:100%; }
   .account-grid { grid-template-columns:1fr; }
   .account-detail { margin-top:24px; }
   .detail-card,.activity-section { padding:20px; }

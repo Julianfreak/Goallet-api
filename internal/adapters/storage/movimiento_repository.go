@@ -58,7 +58,7 @@ func (r *MovimientoRepositoryPostgres) ObtenerConFiltros(ctx context.Context, cu
 		WHERE cuenta_id = $1
 		  AND ($2::timestamp WITH TIME ZONE IS NULL OR created_at >= $2)
 		  AND ($3::timestamp WITH TIME ZONE IS NULL OR created_at <= $3)
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		LIMIT $4 OFFSET $5
 	`
 

@@ -124,6 +124,7 @@ La interfaz se encuentra en `frontend/` y está desarrollada con React, TypeScri
 - Creación, edición y eliminación de cuentas.
 - Depósitos, retiros y transferencias con clave de idempotencia.
 - Consulta del historial de movimientos.
+- Descarga de extractos CSV por mes, año o rango personalizado, con saldos y totales del período.
 - Configuración de privacidad para ocultar saldos y activar el modo oscuro, guardada en el dispositivo.
 - Cierre de sesión tras 5 minutos de inactividad, validado en PostgreSQL con sesiones revocables; requiere autenticarse nuevamente.
 - Favicon personalizado con la identidad visual de Goallet.

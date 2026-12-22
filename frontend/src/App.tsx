@@ -7,6 +7,7 @@ import './App.css'
 
 type ModalMode = 'create' | 'deposit' | 'withdraw' | 'transfer' | 'edit' | 'delete' | null
 type ActiveView = 'summary' | 'accounts' | 'activity' | 'settings'
+type StatementPeriod = 'month' | 'year' | 'custom'
 
 const TOKEN_KEY = 'goallet_token'
 const LAST_ACTIVITY_KEY = 'goallet_last_activity'
@@ -14,6 +15,27 @@ const SESSION_HEARTBEAT_INTERVAL_MS = 30_000
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 const HIDE_BALANCES_KEY = 'goallet_hide_balances'
 const DARK_MODE_KEY = 'goallet_dark_mode'
+const CURRENT_YEAR = new Date().getFullYear()
+const MOVEMENT_PAGE_SIZE = 500
+
+function csvCell(value: string | number) {
+  let text = String(value)
+  if (/^[=+\-@]/.test(text.trimStart())) text = `'${text}`
+  return `"${text.replaceAll('"', '""')}"`
+}
+
+function dateBoundary(value: string, endOfDay = false) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(
+    year,
+    month - 1,
+    day,
+    endOfDay ? 23 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 999 : 0,
+  ).toISOString()
+}
 
 function formatCurrency(value: number, hidden = false) {
   if (hidden) return '••••••'
@@ -43,6 +65,15 @@ function App() {
   const [modal, setModal] = useState<ModalMode>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [activeView, setActiveView] = useState<ActiveView>('summary')
+  const [statementPeriod, setStatementPeriod] = useState<StatementPeriod>('month')
+  const [statementMonth, setStatementMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [statementYear, setStatementYear] = useState(() => String(new Date().getFullYear()))
+  const [statementStart, setStatementStart] = useState('')
+  const [statementEnd, setStatementEnd] = useState('')
+  const [statementLoading, setStatementLoading] = useState(false)
   const [hideBalances, setHideBalances] = useState(
     () => localStorage.getItem(HIDE_BALANCES_KEY) === 'true',
   )
@@ -226,6 +257,131 @@ function App() {
     } catch (requestError) {
       setMovements([])
       handleUnauthorized(requestError)
+    }
+  }
+
+  async function downloadStatement() {
+    if (!selectedId) return
+
+    let startDate: string
+    let endDate: string
+    if (statementPeriod === 'month') {
+      if (!/^\d{4}-\d{2}$/.test(statementMonth)) {
+        setError('Selecciona un mes válido para el extracto.')
+        return
+      }
+      const [year, month] = statementMonth.split('-').map(Number)
+      if (year < 1900 || month < 1 || month > 12) {
+        setError('Selecciona un mes válido para el extracto.')
+        return
+      }
+      startDate = `${statementMonth}-01`
+      endDate = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)
+    } else if (statementPeriod === 'year') {
+      const year = Number(statementYear)
+      if (!/^\d{4}$/.test(statementYear) || year < 1900 || year > CURRENT_YEAR) {
+        setError('Selecciona un año válido para el extracto.')
+        return
+      }
+      startDate = `${statementYear}-01-01`
+      endDate = `${statementYear}-12-31`
+    } else {
+      if (!statementStart || !statementEnd) {
+        setError('Selecciona las fechas inicial y final del extracto.')
+        return
+      }
+      if (statementStart > statementEnd) {
+        setError('La fecha inicial no puede ser posterior a la fecha final.')
+        return
+      }
+      if (Number(statementStart.slice(0, 4)) < 1900 || Number(statementEnd.slice(0, 4)) < 1900) {
+        setError('El rango debe comenzar en el año 1900 o posterior.')
+        return
+      }
+      startDate = statementStart
+      endDate = statementEnd
+    }
+
+    const start = dateBoundary(startDate)
+    const end = dateBoundary(endDate, true)
+    setStatementLoading(true)
+    setError('')
+    try {
+      const movementsInPeriod: Movimiento[] = []
+      let page = 1
+      while (true) {
+        const query = new URLSearchParams({
+          fecha_inicio: start,
+          fecha_fin: end,
+          limit: String(MOVEMENT_PAGE_SIZE),
+          page: String(page),
+        })
+        const result = await apiRequest<{ data: Movimiento[] }>(
+          `/cuentas/${selectedId}/movimientos?${query.toString()}`,
+          token,
+        )
+        movementsInPeriod.push(...result.data)
+        if (result.data.length < MOVEMENT_PAGE_SIZE) break
+        page += 1
+      }
+
+      if (movementsInPeriod.length === 0) {
+        setError('No hay movimientos para el período seleccionado.')
+        return
+      }
+
+      movementsInPeriod.sort(
+        (a, b) =>
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime() ||
+          a.id.localeCompare(b.id),
+      )
+      let incomeCents = 0
+      let expenseCents = 0
+      for (const movement of movementsInPeriod) {
+        const amountCents = Math.round(movement.monto * 100)
+        if (movement.tipo === 'DEPOSITO' || movement.tipo === 'TRANSFERENCIA_RECIBIDA') {
+          incomeCents += amountCents
+        } else {
+          expenseCents += amountCents
+        }
+      }
+
+      const openingBalance = movementsInPeriod[0].saldo_anterior
+      const closingBalance = movementsInPeriod[movementsInPeriod.length - 1].saldo_nuevo
+      const rows: (string | number)[][] = [
+        ['Extracto Goallet'],
+        ['Cuenta', selectedId],
+        ['Período', `${startDate} - ${endDate}`],
+        ['Saldo inicial', openingBalance.toFixed(2)],
+        ['Saldo final', closingBalance.toFixed(2)],
+        ['Total ingresos', (incomeCents / 100).toFixed(2)],
+        ['Total egresos', (expenseCents / 100).toFixed(2)],
+        [],
+        ['Fecha', 'Tipo', 'Monto', 'Saldo anterior', 'Saldo nuevo'],
+        ...movementsInPeriod.map((movement) => [
+          new Date(movement.created_at).toISOString(),
+          movement.tipo.replaceAll('_', ' '),
+          movement.monto.toFixed(2),
+          movement.saldo_anterior.toFixed(2),
+          movement.saldo_nuevo.toFixed(2),
+        ]),
+      ]
+      const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`
+      const downloadUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = downloadUrl
+      link.download = `extracto-${selectedId}-${startDate}-a-${endDate}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000)
+      setToast('Extracto CSV descargado.')
+    } catch (requestError) {
+      if (!handleUnauthorized(requestError)) {
+        setError(requestError instanceof Error ? requestError.message : 'No se pudo descargar el extracto.')
+      }
+    } finally {
+      setStatementLoading(false)
     }
   }
 
@@ -504,6 +660,59 @@ function App() {
           <section className="activity-section">
             <div className="section-heading">
               <div><p className="eyebrow">ACTIVIDAD DE LA CUENTA</p><h2>{selectedAccount?.titular ?? 'Movimientos recientes'}</h2></div>
+              {selectedAccount && (
+                <div className="statement-controls">
+                  <label>
+                    <span>Período</span>
+                    <select
+                      value={statementPeriod}
+                      onChange={(event) => setStatementPeriod(event.target.value as StatementPeriod)}
+                    >
+                      <option value="month">Mes</option>
+                      <option value="year">Año</option>
+                      <option value="custom">Rango personalizado</option>
+                    </select>
+                  </label>
+                  {statementPeriod === 'month' && (
+                    <label>
+                      <span>Mes</span>
+                      <input type="month" min="1900-01" value={statementMonth} onChange={(event) => setStatementMonth(event.target.value)} />
+                    </label>
+                  )}
+                  {statementPeriod === 'year' && (
+                    <label>
+                      <span>Año</span>
+                      <input
+                        type="number"
+                        min="1900"
+                        max={CURRENT_YEAR}
+                        value={statementYear}
+                        onChange={(event) => setStatementYear(event.target.value)}
+                      />
+                    </label>
+                  )}
+                  {statementPeriod === 'custom' && (
+                    <>
+                      <label>
+                        <span>Desde</span>
+                        <input type="date" min="1900-01-01" value={statementStart} onChange={(event) => setStatementStart(event.target.value)} />
+                      </label>
+                      <label>
+                        <span>Hasta</span>
+                        <input type="date" min="1900-01-01" value={statementEnd} onChange={(event) => setStatementEnd(event.target.value)} />
+                      </label>
+                    </>
+                  )}
+                  <button
+                    className="primary-button compact"
+                    type="button"
+                    onClick={() => void downloadStatement()}
+                    disabled={statementLoading}
+                  >
+                    {statementLoading ? 'Preparando...' : 'Descargar CSV'}
+                  </button>
+                </div>
+              )}
             </div>
             {loading && accounts.length === 0 ? (
               <div className="empty-state"><span className="spinner" />Cargando actividad...</div>
