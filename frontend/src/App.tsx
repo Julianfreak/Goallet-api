@@ -17,11 +17,17 @@ const HIDE_BALANCES_KEY = 'goallet_hide_balances'
 const DARK_MODE_KEY = 'goallet_dark_mode'
 const CURRENT_YEAR = new Date().getFullYear()
 const MOVEMENT_PAGE_SIZE = 500
+const statementNumberFormatter = new Intl.NumberFormat('es-CO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+const statementDateFormatter = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+})
 
-function csvCell(value: string | number) {
-  let text = String(value)
-  if (/^[=+\-@]/.test(text.trimStart())) text = `'${text}`
-  return `"${text.replaceAll('"', '""')}"`
+function formatStatementAmount(value: number) {
+  return `${statementNumberFormatter.format(value)} COP`
 }
 
 function dateBoundary(value: string, endOfDay = false) {
@@ -348,34 +354,58 @@ function App() {
 
       const openingBalance = movementsInPeriod[0].saldo_anterior
       const closingBalance = movementsInPeriod[movementsInPeriod.length - 1].saldo_nuevo
-      const rows: (string | number)[][] = [
-        ['Extracto Goallet'],
-        ['Cuenta', selectedId],
-        ['Período', `${startDate} - ${endDate}`],
-        ['Saldo inicial', openingBalance.toFixed(2)],
-        ['Saldo final', closingBalance.toFixed(2)],
-        ['Total ingresos', (incomeCents / 100).toFixed(2)],
-        ['Total egresos', (expenseCents / 100).toFixed(2)],
-        [],
-        ['Fecha', 'Tipo', 'Monto', 'Saldo anterior', 'Saldo nuevo'],
-        ...movementsInPeriod.map((movement) => [
-          new Date(movement.created_at).toISOString(),
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ])
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' })
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      pdf.setProperties({
+        title: `Extracto Goallet - ${selectedId}`,
+        subject: `Movimientos del ${startDate} al ${endDate}`,
+      })
+      pdf.setFont('helvetica', 'bold')
+      pdf.setFontSize(16)
+      pdf.text('Extracto Goallet', 14, 18)
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(9)
+      pdf.text(`Cuenta: ${selectedAccount?.titular ?? selectedId} (${selectedId})`, 14, 27)
+      pdf.text(`Período: ${startDate} - ${endDate}`, 14, 33)
+      pdf.text(`Saldo inicial: ${formatStatementAmount(openingBalance)}`, 14, 41)
+      pdf.text(`Saldo final: ${formatStatementAmount(closingBalance)}`, 105, 41)
+      pdf.text(`Total ingresos: ${formatStatementAmount(incomeCents / 100)}`, 196, 41)
+      pdf.text(`Total egresos: ${formatStatementAmount(expenseCents / 100)}`, 14, 48)
+      autoTable(pdf, {
+        startY: 54,
+        margin: { left: 14, right: 14, bottom: 16 },
+        head: [['Fecha', 'Tipo', 'Monto', 'Saldo anterior', 'Saldo nuevo']],
+        body: movementsInPeriod.map((movement) => [
+          statementDateFormatter.format(new Date(movement.created_at)),
           movement.tipo.replaceAll('_', ' '),
-          movement.monto.toFixed(2),
-          movement.saldo_anterior.toFixed(2),
-          movement.saldo_nuevo.toFixed(2),
+          formatStatementAmount(movement.monto),
+          formatStatementAmount(movement.saldo_anterior),
+          formatStatementAmount(movement.saldo_nuevo),
         ]),
-      ]
-      const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`
-      const downloadUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-      const link = document.createElement('a')
-      link.href = downloadUrl
-      link.download = `extracto-${selectedId}-${startDate}-a-${endDate}.csv`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000)
-      setToast('Extracto CSV descargado.')
+        styles: { font: 'helvetica', fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [7, 63, 49] },
+        alternateRowStyles: { fillColor: [241, 246, 243] },
+        columnStyles: {
+          0: { cellWidth: 42 },
+          1: { cellWidth: 48 },
+          2: { cellWidth: 48, halign: 'right' },
+          3: { cellWidth: 56, halign: 'right' },
+          4: { cellWidth: 56, halign: 'right' },
+        },
+      })
+      const pageCount = pdf.getNumberOfPages()
+      for (let page = 1; page <= pageCount; page += 1) {
+        pdf.setPage(page)
+        pdf.setFontSize(8)
+        pdf.text(`Página ${page} de ${pageCount}`, pageWidth - 14, pageHeight - 8, { align: 'right' })
+      }
+      pdf.save(`extracto-${selectedId}-${startDate}-a-${endDate}.pdf`)
+      setToast('Extracto PDF descargado.')
     } catch (requestError) {
       if (!handleUnauthorized(requestError)) {
         setError(requestError instanceof Error ? requestError.message : 'No se pudo descargar el extracto.')
@@ -709,7 +739,7 @@ function App() {
                     onClick={() => void downloadStatement()}
                     disabled={statementLoading}
                   >
-                    {statementLoading ? 'Preparando...' : 'Descargar CSV'}
+                    {statementLoading ? 'Preparando...' : 'Descargar PDF'}
                   </button>
                 </div>
               )}
